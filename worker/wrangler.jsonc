@@ -1,0 +1,19 @@
+{
+  // claudecode-slack hub. Copy this file to wrangler.local.jsonc to set your own
+  // account, domain and Access values, or edit the vars below.
+  "name": "claudecode-slack",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "logs": { "enabled": true } },
+  "durable_objects": { "bindings": [{ "class_name": "Hub", "name": "HUB" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "vars": {
+    // Cloudflare Access team domain, e.g. "yourteam.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "",
+    // Audience tag of the Access application protecting the hub (Slack and /ws paths bypass it)
+    "ACCESS_AUD": ""
+  }
+  // Secrets (wrangler secret put): ENCRYPTION_KEY (base64, 32 bytes)
+}

@@ -1,0 +1,37 @@
+/**
+ * WebSocket protocol between the local MCP (worker/src/protocol.ts is the original of this
+ * file; keep them identical) and the hub. JSON text frames, plus raw "ping"/"pong".
+ */
+
+export const PROTOCOL_VERSION = 1;
+
+export interface SessionInfo {
+  session_id: string;
+  /** Set after /clear: the id this terminal used before, so bindings can follow. */
+  previous_session_id?: string;
+  host: string;
+  cwd: string;
+  git_remote?: string;
+  label: string;
+  claude_pid?: number;
+  client_version: string;
+}
+
+export type ClientMessage =
+  | ({ type: "hello"; protocol: number } & SessionInfo)
+  | { type: "reply"; id: string; chat_id: string; text: string; thread_ts?: string }
+  | { type: "read_thread"; id: string; chat_id: string; thread_ts: string }
+  | { type: "read_channel"; id: string; chat_id: string; limit?: number }
+  | { type: "status"; id: string };
+
+export interface ChannelEvent {
+  content: string;
+  /** Becomes attributes on the <channel> tag. Keys: letters, digits, underscores. */
+  meta: Record<string, string>;
+}
+
+export type ServerMessage =
+  | { type: "welcome"; person: string; bindings: Array<{ chat_id: string; channel_name: string }> }
+  | ({ type: "message" } & ChannelEvent)
+  | { type: "result"; id: string; ok: boolean; data?: unknown; error?: string }
+  | { type: "error"; error: string };

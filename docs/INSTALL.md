@@ -1,0 +1,117 @@
+# Installing on your machine
+
+This guide connects your Claude Code sessions to a hub that someone already runs. If you're setting up the hub itself, start with [HOSTING.md](HOSTING.md).
+
+## Before you start
+
+You need these on each machine:
+
+- **Claude Code:** a recent release, used in the terminal. Tested on 2.1.339.
+- **Node.js 22 or later:** check with `node --version`. Tested on Node 26.
+- **git**
+- **Operating system:** macOS or Linux.
+
+From the person who runs the hub, you need:
+
+- **The hub address,** for example `https://hub.example.com`.
+- **Your hub key,** which starts with `ccs_`. Treat it like a password, and don't paste it into Slack or a shared document.
+- **Your bot's name,** for example `@claudecode-sam`. This is the bot people tag to reach your sessions.
+
+## Install
+
+### 1. Get the code and build it
+
+```sh
+git clone https://github.com/mike-nott/claudecode-slack.git ~/claudecode-slack
+cd ~/claudecode-slack/mcp
+npm ci
+npm run build
+```
+
+Keep the folder where it is after installing, because Claude Code starts the server from this path.
+
+### 2. Run the installer
+
+```sh
+node ~/claudecode-slack/mcp/dist/cli.js install --hub https://hub.example.com --key ccs_your_key
+```
+
+It asks before each change. It makes three changes:
+
+- **It saves the hub address and your key** to `~/.config/claudecode-slack/config.json`. Only you can read that file.
+- **It adds an MCP server named `slack`** to Claude Code for all your projects, using `claude mcp add --scope user`.
+- **It adds a SessionStart hook** to `~/.claude/settings.json`. This lets the session keep its channel after `/clear`. The installer first saves a backup next to the file, as `settings.json.bak-claudecode-slack`.
+
+Add `--yes` to skip the questions.
+
+### 3. Add the alias
+
+Add this line to your shell profile, `~/.zshrc` or `~/.bashrc`:
+
+```sh
+alias claude-slack='claude --dangerously-load-development-channels server:slack'
+```
+
+Sessions started with `claude-slack` join Slack, and sessions started with plain `claude` don't. Open a new terminal so the alias takes effect.
+
+### 4. Start a session
+
+```sh
+cd ~/your-project
+claude-slack            # or: claude-slack --resume
+```
+
+Claude Code warns that a development channel is loaded. Accept it. This happens every time while channels are a research preview.
+
+### 5. Get it linked to a channel
+
+Your session now shows on the hub's admin page, named after its project folder. Ask the person who runs the hub to link it to your project's Slack channel. They'll also need to make sure of two things:
+
+- **Your bot is in the channel.** In Slack, run `/invite @your-bot-name` in the channel.
+- **The people and bots who should reach you are on the allow list.**
+
+Then tag your bot in the channel, and the message arrives in your session.
+
+## Checking it works
+
+From a terminal:
+
+```sh
+node ~/claudecode-slack/mcp/dist/cli.js status
+```
+
+It shows whether the config, the MCP server and the hook are in place, and whether the hub answers.
+
+Inside a session, ask Claude for its Slack status. It runs the `status` tool, which shows whether the session is connected and which channels it's linked to.
+
+## Using it on servers
+
+The same steps work on a server. Run your sessions inside `tmux` or `screen` so they keep running after you disconnect. Every machine can use the same key. Or you can ask for one key per machine, so a single machine can be cut off without affecting the others.
+
+## Updating
+
+```sh
+cd ~/claudecode-slack && git pull
+cd mcp && npm ci && npm run build
+```
+
+Then restart your sessions. A resumed session keeps its channel.
+
+## Uninstalling
+
+```sh
+node ~/claudecode-slack/mcp/dist/cli.js uninstall
+```
+
+This removes the MCP server and the hook. It keeps your config file. Remove the alias from your shell profile yourself.
+
+## Troubleshooting
+
+- **The session says it was started without Slack channels.** You started it with plain `claude`. Quit, and start it again with `claude-slack`.
+- **The session doesn't show on the admin page.** Run the `status` command above. Each session writes a log to `~/.cache/claudecode-slack/mcp-<pid>.log`, which shows whether it reached the hub and whether the key was accepted.
+- **A message didn't arrive.** Check four things:
+  - The message must tag your bot, unless it's a reply in a thread your session has already answered in.
+  - The sender must be on the allow list.
+  - The channel must be linked to your session.
+  - Your bot must be a member of the channel.
+- **⏳ on a message.** Your session isn't running. The message arrives when you start or resume the session.

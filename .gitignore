@@ -1,0 +1,8 @@
+.env
+.dev.vars
+node_modules/
+.wrangler/
+dist/
+.DS_Store
+worker/wrangler.local.jsonc
+notes/
