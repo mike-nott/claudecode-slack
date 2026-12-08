@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { setup, hello, envelope, reaction } from "./helpers";
 import { MAX_BOT_STREAK } from "../src/core";
+import { RULES_SEPARATOR } from "../src/rules";
+
+const body = (m: any) => String(m.content).split(RULES_SEPARATOR)[0];
 
 describe("keys and apps", () => {
   it("authenticates a key and refuses it once revoked", async () => {
@@ -29,7 +32,8 @@ describe("routing Slack messages", () => {
     const out = await core.handleEvent("claudecode", envelope({ text: "<@UBOT> what is the build status?" }));
     expect(out).toBe("delivered");
     const msg = conn.sent.find((m) => m.type === "message") as any;
-    expect(msg.content).toBe("@claudecode what is the build status?");
+    expect(body(msg)).toBe("@claudecode what is the build status?");
+    expect(msg.content).toContain("hub rules");
     expect(msg.meta).toMatchObject({ chat_id: "C1", channel_name: "project-a", user: "alex", sender: "human" });
     expect(slack.named("reactions.add")[0].args.name).toBe("eyes");
   });
@@ -113,7 +117,7 @@ describe("offline queue", () => {
     expect(slack.named("reactions.add").map((c) => c.args.name)).toEqual(["hourglass_flowing_sand", "hourglass_flowing_sand"]);
     const again = sockets.connect(personId);
     await hello(core, again, "S1");
-    const delivered = again.sent.filter((m) => m.type === "message").map((m: any) => m.content);
+    const delivered = again.sent.filter((m) => m.type === "message").map(body);
     expect(delivered).toEqual(["@claudecode one", "@claudecode two"]);
     expect(slack.named("reactions.remove")).toHaveLength(2);
     expect(core.state().queued).toEqual([]);
@@ -232,7 +236,8 @@ describe("reactions", () => {
     const { core, slack, conn } = await bound();
     expect(await core.handleEvent("claudecode", reaction({ reaction: "+1", ts: "30.0" }))).toBe("delivered");
     const m = conn.sent.at(-1) as any;
-    expect(m.content).toBe('alex reacted :+1: to your message: "Shall I deploy it?"');
+    expect(body(m)).toBe('alex reacted :+1: to your message: "Shall I deploy it?"');
+    expect(m.content).toContain("this reaction is the answer");
     expect(m.meta).toMatchObject({ chat_id: "C1", ts: "30.0", kind: "reaction", reaction: "+1", sender: "human" });
     expect(m.meta).not.toHaveProperty("thread_ts");
     // No 👀 for a reaction.

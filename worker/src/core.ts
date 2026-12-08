@@ -6,6 +6,7 @@ import type { ClientMessage, ServerMessage, SessionInfo, ChannelEvent } from "./
 import type { SlackApi } from "./slack/client";
 import { type SlackEnvelope, type SlackEvent, isRoutableMessage, mentions, addressedToSomeoneElse } from "./slack/events";
 import { toMrkdwn, chunkMrkdwn } from "./slack/format";
+import { withRules } from "./rules";
 import { encrypt, decrypt, sha256Hex, newHubKey } from "./crypto";
 
 export interface Sql {
@@ -354,7 +355,7 @@ export class HubCore {
     this.sql.exec(`DELETE FROM queue WHERE created_at < ?`, this.now() - QUEUE_TTL_MS);
     const items = this.rows(`SELECT * FROM queue WHERE session_id = ? ORDER BY id`, conn.session_id);
     for (const item of items) {
-      conn.send({ type: "message", ...(JSON.parse(item.payload) as ChannelEvent) });
+      this.deliver(conn, JSON.parse(item.payload) as ChannelEvent);
       this.sql.exec(`DELETE FROM queue WHERE id = ?`, item.id);
       const app = await this.getApp(item.app_slug);
       // Queued reactions have no ⏳ to swap; their ts starts with "react:".
@@ -505,7 +506,7 @@ export class HubCore {
     const event = await this.toChannelEvent(app, e, binding.channel_name, isBot);
     const conn = this.liveConn(binding.session_id);
     if (conn) {
-      conn.send({ type: "message", ...event });
+      this.deliver(conn, event);
       await this.slack.call(app.token, "reactions.add", { channel: e.channel, timestamp: e.ts, name: REACT_DELIVERED });
       return "delivered";
     }
@@ -585,7 +586,7 @@ export class HubCore {
     };
     const conn = this.liveConn(binding.session_id);
     if (conn) {
-      conn.send({ type: "message", ...event });
+      this.deliver(conn, event);
       return "delivered";
     }
     this.sql.exec(
@@ -616,6 +617,12 @@ export class HubCore {
     const botId = r.ok && r.user?.is_bot ? (r.user.profile?.bot_id ?? null) : null;
     this.botIdCache.set(userId, botId);
     return botId;
+  }
+
+  /** Send an event to a session, with the current answering rules attached. */
+  private deliver(conn: Conn, event: ChannelEvent) {
+    const kind = event.meta.kind === "reaction" ? "reaction" : "message";
+    conn.send({ type: "message", content: withRules(event.content, kind), meta: event.meta });
   }
 
   private resetStreak(appSlug: string, channel: string, stream: string) {
