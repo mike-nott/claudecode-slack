@@ -459,8 +459,12 @@ export class HubCore {
     const allowed = this.row(`SELECT 1 AS ok FROM allow WHERE app_slug = ? AND kind = ? AND slack_id = ?`, appSlug, isBot ? "bot" : "user", senderId);
     if (!allowed) return "not_allowed";
 
+    // Each thread is its own conversation; the main channel is one more, keyed "".
+    const stream = e.thread_ts ?? "";
+    // Any message from a person resumes a paused conversation, tagged or not.
+    if (!isBot) this.resetStreak(appSlug, e.channel, stream);
+
     const mentioned = mentions(e.text).includes(app.bot_user_id);
-    const rootTs = e.thread_ts ?? e.ts;
     const thread = e.thread_ts
       ? this.row(`SELECT * FROM threads WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, e.channel, e.thread_ts)
       : undefined;
@@ -472,33 +476,31 @@ export class HubCore {
       if (mentioned && !isBot) {
         await this.slack.call(app.token, "chat.postMessage", {
           channel: e.channel,
-          thread_ts: rootTs,
-          text: "No Claude Code session is connected to this channel.",
+          thread_ts: e.thread_ts,
+          text: "No ClaudeCode session is connected to this channel.",
         });
       }
       return "unbound";
     }
 
-    // Loop guard: count bot messages in a row per thread; a human message resets it.
-    const t = this.touchThread(appSlug, e.channel, rootTs, binding.session_id);
+    // Loop guard: count bot messages in a row per thread (or in the main channel).
+    const t = this.touchThread(appSlug, e.channel, stream, binding.session_id);
     if (isBot) {
       if (t.paused) return "paused";
       const streak = t.bot_streak + 1;
       if (streak > MAX_BOT_STREAK) {
-        this.sql.exec(`UPDATE threads SET paused = 1 WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, e.channel, rootTs);
+        this.sql.exec(`UPDATE threads SET paused = 1 WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, e.channel, stream);
         await this.slack.call(app.token, "chat.postMessage", {
           channel: e.channel,
-          thread_ts: rootTs,
-          text: `Paused: ${MAX_BOT_STREAK} agent messages in a row in this thread. A message from a person resumes it.`,
+          thread_ts: e.thread_ts,
+          text: `Paused: ${MAX_BOT_STREAK} agent messages in a row in this ${e.thread_ts ? "thread" : "channel"}. A message from a person resumes it.`,
         });
         return "paused";
       }
-      this.sql.exec(`UPDATE threads SET bot_streak = ? WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, streak, appSlug, e.channel, rootTs);
-    } else {
-      this.sql.exec(`UPDATE threads SET bot_streak = 0, paused = 0 WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, e.channel, rootTs);
+      this.sql.exec(`UPDATE threads SET bot_streak = ? WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, streak, appSlug, e.channel, stream);
     }
 
-    const event = await this.toChannelEvent(app, e, binding.channel_name, rootTs, isBot);
+    const event = await this.toChannelEvent(app, e, binding.channel_name, isBot);
     const conn = this.liveConn(binding.session_id);
     if (conn) {
       conn.send({ type: "message", ...event });
@@ -518,6 +520,10 @@ export class HubCore {
     return "queued";
   }
 
+  private resetStreak(appSlug: string, channel: string, stream: string) {
+    this.sql.exec(`UPDATE threads SET bot_streak = 0, paused = 0 WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, channel, stream);
+  }
+
   private touchThread(appSlug: string, channel: string, threadTs: string, sessionId: string): { bot_streak: number; paused: number } {
     this.sql.exec(
       `INSERT INTO threads (app_slug, channel_id, thread_ts, session_id, updated_at) VALUES (?,?,?,?,?)
@@ -531,7 +537,7 @@ export class HubCore {
     return this.row(`SELECT bot_streak, paused FROM threads WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, appSlug, channel, threadTs)!;
   }
 
-  private async toChannelEvent(app: App, e: SlackEvent, channelName: string, rootTs: string, isBot: boolean): Promise<ChannelEvent> {
+  private async toChannelEvent(app: App, e: SlackEvent, channelName: string, isBot: boolean): Promise<ChannelEvent> {
     const sender = isBot ? (e.username ?? (await this.nameOf(app, e.bot_id!, "bot"))) : await this.nameOf(app, e.user!, "user");
     let content = await this.resolveMentions(app, e.text ?? "");
     for (const f of e.files ?? []) content += `\n[attached file: ${f.name ?? f.id}]`;
@@ -540,7 +546,8 @@ export class HubCore {
       meta: {
         chat_id: e.channel,
         channel_name: channelName,
-        thread_ts: rootTs,
+        // Only for messages inside a thread: the reply goes where the message was.
+        ...(e.thread_ts ? { thread_ts: e.thread_ts } : {}),
         ts: e.ts,
         user: sender,
         user_id: isBot ? e.bot_id! : e.user!,

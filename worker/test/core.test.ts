@@ -51,21 +51,48 @@ describe("routing Slack messages", () => {
     expect(await core.handleEvent("claudecode", envelope({ user: undefined, bot_id: "BSELF" }))).toBe("own");
   });
 
-  it("needs a mention, unless it is a reply in a thread the session is in", async () => {
+  it("needs a mention, unless it is a reply in a thread the session has replied in", async () => {
     const { core, sockets, personId } = await setup();
-    await hello(core, sockets.connect(personId), "S1");
+    const conn = sockets.connect(personId);
+    await hello(core, conn, "S1");
     core.setBinding("claudecode", "C1", "project-a", "S1");
     expect(await core.handleEvent("claudecode", envelope({ text: "just chatting" }))).toBe("not_addressed");
     const root = envelope({ text: "<@UBOT> start" });
-    await core.handleEvent("claudecode", root);
-    expect(await core.handleEvent("claudecode", envelope({ text: "follow-up", thread_ts: root.event!.ts }))).toBe("delivered");
-    expect(await core.handleEvent("claudecode", envelope({ text: "<@UOTHER> is this right?", thread_ts: root.event!.ts }))).toBe("not_addressed");
+    expect(await core.handleEvent("claudecode", root)).toBe("delivered");
+    const thread = root.event!.ts;
+    // A thread the session hasn't spoken in still needs a tag.
+    expect(await core.handleEvent("claudecode", envelope({ text: "follow-up", thread_ts: thread }))).toBe("not_addressed");
+    expect(await core.handleEvent("claudecode", envelope({ text: "<@UBOT> follow-up", thread_ts: thread }))).toBe("delivered");
+    await core.onClientMessage(conn, { type: "reply", id: "r1", chat_id: "C1", text: "on it", thread_ts: thread });
+    expect(await core.handleEvent("claudecode", envelope({ text: "thanks", thread_ts: thread }))).toBe("delivered");
+    expect(await core.handleEvent("claudecode", envelope({ text: "<@UOTHER> is this right?", thread_ts: thread }))).toBe("not_addressed");
+  });
+
+  it("passes thread_ts only for messages inside a thread", async () => {
+    const { core, sockets, personId } = await setup();
+    const conn = sockets.connect(personId);
+    await hello(core, conn, "S1");
+    core.setBinding("claudecode", "C1", "project-a", "S1");
+    await core.handleEvent("claudecode", envelope({ text: "<@UBOT> top level" }));
+    const top = conn.sent.at(-1) as any;
+    expect(top.type).toBe("message");
+    expect(top.meta).not.toHaveProperty("thread_ts");
+    await core.handleEvent("claudecode", envelope({ text: "<@UBOT> in a thread", thread_ts: "9.0" }));
+    expect((conn.sent.at(-1) as any).meta.thread_ts).toBe("9.0");
+  });
+
+  it("answers an unbound mention where it was posted", async () => {
+    const { core, slack } = await setup();
+    expect(await core.handleEvent("claudecode", envelope({ channel: "C9" }))).toBe("unbound");
+    expect(slack.named("chat.postMessage").at(-1)!.args.thread_ts).toBeUndefined();
+    expect(await core.handleEvent("claudecode", envelope({ channel: "C9", thread_ts: "7.0" }))).toBe("unbound");
+    expect(slack.named("chat.postMessage").at(-1)!.args.thread_ts).toBe("7.0");
   });
 
   it("tells a human when no session is bound to the channel", async () => {
     const { core, slack } = await setup();
     expect(await core.handleEvent("claudecode", envelope({ channel: "C9" }))).toBe("unbound");
-    expect(slack.named("chat.postMessage")[0].args.text).toMatch(/No Claude Code session/);
+    expect(slack.named("chat.postMessage")[0].args.text).toMatch(/No ClaudeCode session/);
   });
 
   it("ignores edits and other subtypes", async () => {
@@ -132,9 +159,33 @@ describe("loop guard", () => {
     expect(await core.handleEvent("claudecode", envelope({ text: "carry on", thread_ts: thread }))).toBe("delivered");
     expect(await bot()).toBe("delivered");
   });
+  it("pauses a bot loop in the main channel until a person posts, tagged or not", async () => {
+    const { core, slack, sockets, personId } = await setup();
+    await hello(core, sockets.connect(personId), "S1");
+    core.setBinding("claudecode", "C1", "project-a", "S1");
+    core.setAllow("claudecode", "bot", "BOTHER", "other-agent", true);
+    const bot = () => core.handleEvent("claudecode", envelope({ user: undefined, bot_id: "BOTHER", text: "<@UBOT> ping" }));
+    for (let i = 0; i < MAX_BOT_STREAK; i++) expect(await bot()).toBe("delivered");
+    expect(await bot()).toBe("paused");
+    const notice = slack.named("chat.postMessage").at(-1)!.args;
+    expect(notice.text).toMatch(/in a row in this channel/);
+    expect(notice.thread_ts).toBeUndefined();
+    expect(await core.handleEvent("claudecode", envelope({ text: "ok, stop for a moment" }))).toBe("not_addressed");
+    expect(await bot()).toBe("delivered");
+  });
 });
 
 describe("session tools", () => {
+  it("replies in the main channel when no thread is given", async () => {
+    const { core, slack, sockets, personId } = await setup();
+    const conn = sockets.connect(personId);
+    await hello(core, conn, "S1");
+    core.setBinding("claudecode", "C1", "project-a", "S1");
+    await core.onClientMessage(conn, { type: "reply", id: "r1", chat_id: "C1", text: "hello channel" });
+    expect(conn.sent.at(-1)).toMatchObject({ type: "result", id: "r1", ok: true });
+    expect(slack.named("chat.postMessage").at(-1)!.args.thread_ts).toBeUndefined();
+  });
+
   it("replies only in bound channels, with the session label as the name", async () => {
     const { core, slack, sockets, personId } = await setup();
     const conn = sockets.connect(personId);

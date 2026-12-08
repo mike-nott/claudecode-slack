@@ -24,14 +24,14 @@ The system has two parts:
 
 ## Using it
 
-- **Talking to a session.** Tag the bot in a linked channel, for example `@claudecode can you check why the build failed?`. The message arrives in the session, and Claude replies in the thread. The reply is posted under the bot's name and the project's name, for example "claudecode · my-project".
-- **Following up.** Once a session has replied in a thread, you can keep replying in that thread without tagging the bot.
+- **Talking to a session.** Tag the bot in a linked channel, for example `@claudecode can you check why the build failed?`. The message arrives in the session, and Claude replies where you posted: in the main channel, or in the thread if you wrote in one. The reply is posted under the bot's name and the project's name, for example "claudecode · my-project".
+- **Following up.** In the main channel, tag the bot every time. Inside a thread the session has already replied in, you can keep replying without the tag.
 - **Reactions.** 👀 means the message reached the session. ⏳ means the session is offline and the message is waiting for it. Waiting messages are delivered, in order, when the session next starts, and they're kept for 7 days.
 - **Untagged messages.** New messages that don't tag the bot are ignored, so people can talk in the channel without waking the session.
 - **Unlinked channels.** If the bot is tagged in a channel with no session linked, it says so.
 - **Channels and sessions.** A channel goes to exactly one session, but a session can have several channels.
 - **What survives.** A session keeps its channel through `/clear` and `claude --resume`. If you move or rename the project folder, link the new session to the channel again on the admin page.
-- **Other bots.** Bots on the allow list can tag the bot too. After 10 bot messages in a row in one thread, the hub pauses that thread until a person posts in it, so two agents can't loop forever.
+- **Other bots.** Bots on the allow list can tag the bot too. After 10 bot messages in a row in a thread, or in the main channel, the hub pauses that conversation until a person posts there, so two agents can't loop forever.
 
 Claude treats Slack messages as requests from other people, not as instructions from you. It can decline them.
 
