@@ -30,6 +30,8 @@ Edit `wrangler.local.jsonc`, which git ignores:
 }
 ```
 
+Optional: if you run other admin pages behind the same Access login, set `SIBLING_ADMINS` to comma-separated `Name=URL` pairs (for example `"ClaudeCode=https://hub.example.com/,Other=https://hub.example.com/other/"`). The admin page then shows a tab for each one, and the current page is marked. Leave it empty for no tabs.
+
 Deploy the Worker, then set the key that encrypts Slack secrets:
 
 ```sh

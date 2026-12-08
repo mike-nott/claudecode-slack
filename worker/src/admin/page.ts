@@ -1,6 +1,33 @@
 /** The admin page: one self-contained HTML document talking to /api/*. */
 
-export function adminPage(origin: string): string {
+export interface Sibling { name: string; url: string }
+
+/** Parses SIBLING_ADMINS: comma-separated Name=URL pairs; entries that aren't http(s) are dropped. */
+export function parseSiblings(v: string | undefined): Sibling[] {
+  return (v ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const i = p.indexOf("=");
+      return i > 0 ? { name: p.slice(0, i).trim(), url: p.slice(i + 1).trim() } : null;
+    })
+    .filter((x): x is Sibling => Boolean(x?.name && /^https?:\/\//.test(x.url)));
+}
+
+const escHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Tab bar linking sibling admin pages; the current page (self) is marked "on". Empty when none are set. */
+function tabs(siblings: Sibling[], self: string): string {
+  if (!siblings.length) return "";
+  const norm = (u: string) => u.replace(/\/+$/, "");
+  return `<nav class="tabs">${siblings
+    .map((s) => `<a href="${escHtml(s.url)}"${norm(s.url) === norm(self) ? ' class="on"' : ""}>${escHtml(s.name)}</a>`)
+    .join("")}</nav>`;
+}
+
+export function adminPage(origin: string, siblings: Sibling[] = []): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -61,7 +88,11 @@ export function adminPage(origin: string): string {
   .copy { margin-left: 8px; }
   #err { display: none; background: color-mix(in srgb, var(--danger) 10%, var(--card)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 10px; padding: 12px 16px; white-space: pre-wrap; }
   #err:not(:empty) { display: block; }
-  @media (max-width: 760px) { .bar, main { padding-left: 16px; padding-right: 16px; } td, th { padding-left: 12px; padding-right: 12px; } }
+  .tabs { max-width: 1120px; margin: 0 auto; padding: 0 28px; display: flex; gap: 4px; }
+  .tabs a { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; }
+  .tabs a:hover { color: var(--text); }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+  @media (max-width: 760px) { .bar, .tabs, main { padding-left: 16px; padding-right: 16px; } td, th { padding-left: 12px; padding-right: 12px; } }
 </style>
 </head>
 <body>
@@ -69,7 +100,7 @@ export function adminPage(origin: string): string {
   <div class="logo">CC</div>
   <div><h1>ClaudeCode Slack Hub</h1><div class="sub">Connect live ClaudeCode sessions to Slack channels</div></div>
   <div class="live-count" id="liveCount"></div>
-</div></header>
+</div>${tabs(siblings, origin + "/")}</header>
 
 <main>
 <div id="err"></div>

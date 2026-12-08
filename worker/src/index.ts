@@ -1,7 +1,7 @@
 /** Worker entry: Slack events, MCP sockets and the admin page. */
 import { Hub, type Env } from "./hub";
 import { verifyAccess } from "./access";
-import { adminPage } from "./admin/page";
+import { adminPage, parseSiblings } from "./admin/page";
 
 export { Hub };
 
@@ -36,7 +36,7 @@ export default {
     const who = open ? "local-dev" : await verifyAccess(req, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
     if (!who) return new Response("forbidden: Cloudflare Access required", { status: 403 });
     if (url.pathname === "/") {
-      return new Response(adminPage(url.origin), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      return new Response(adminPage(url.origin, parseSiblings(env.SIBLING_ADMINS)), { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
     if (url.pathname.startsWith("/api/")) return hub(env).fetch(req);
     return new Response("not found", { status: 404 });

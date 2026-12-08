@@ -13,7 +13,10 @@
     // Cloudflare Access team domain, e.g. "yourteam.cloudflareaccess.com"
     "ACCESS_TEAM_DOMAIN": "",
     // Audience tag of the Access application protecting the hub (Slack and /ws paths bypass it)
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // Optional tab bar linking other admin pages: comma-separated Name=URL pairs,
+    // e.g. "ClaudeCode=https://hub.example.com/,Other=https://hub.example.com/other/". Empty: no tabs.
+    "SIBLING_ADMINS": ""
   }
   // Secrets (wrangler secret put): ENCRYPTION_KEY (base64, 32 bytes)
 }
