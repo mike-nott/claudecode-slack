@@ -397,7 +397,7 @@ export class HubCore {
             channel: msg.chat_id,
             text: chunk,
             thread_ts: msg.thread_ts,
-            username: `${app.display_name} · ${session?.label ?? "session"}`,
+            username: `${app.display_name} (${session?.label ?? "session"})`,
             ...(icon ? { icon_url: icon } : {}),
             unfurl_links: "false",
             unfurl_media: "false",

@@ -194,7 +194,7 @@ describe("session tools", () => {
     await core.onClientMessage(conn, { type: "reply", id: "r1", chat_id: "C1", text: "**done**", thread_ts: "5.0" });
     expect(conn.sent.at(-1)).toMatchObject({ type: "result", id: "r1", ok: true });
     const post = slack.named("chat.postMessage")[0].args;
-    expect(post).toMatchObject({ channel: "C1", text: "*done*", thread_ts: "5.0", username: "claudecode · project-a", icon_url: "https://icons.example/BSELF_72.png" });
+    expect(post).toMatchObject({ channel: "C1", text: "*done*", thread_ts: "5.0", username: "claudecode (project-a)", icon_url: "https://icons.example/BSELF_72.png" });
     await core.onClientMessage(conn, { type: "reply", id: "r2", chat_id: "C2", text: "sneaky" });
     expect(conn.sent.at(-1)).toMatchObject({ type: "result", id: "r2", ok: false });
   });
