@@ -25,7 +25,7 @@ const defaultFetcher: JwksFetcher = async (teamDomain) => {
 
 const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-/** Returns the authenticated email, or null if the request is not allowed. */
+/** Returns the authenticated email, or null if the request is not allowed. Service tokens (no email) are refused: the admin is for people only. */
 export async function verifyAccess(
   req: Request,
   cfg: AccessConfig,
@@ -55,7 +55,7 @@ export async function verifyAccess(
     if (!auds.includes(cfg.aud)) return null;
     if (payload.iss !== `https://${cfg.teamDomain}`) return null;
     if (typeof payload.exp !== "number" || payload.exp < nowSeconds) return null;
-    return typeof payload.email === "string" ? payload.email : "service-token";
+    return typeof payload.email === "string" && payload.email ? payload.email : null;
   } catch {
     return null;
   }

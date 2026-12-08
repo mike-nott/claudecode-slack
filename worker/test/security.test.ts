@@ -39,6 +39,11 @@ describe("Cloudflare Access check", () => {
     const forged = `${h}.${b64url(JSON.stringify({ ...good, email: "evil@example.com" }))}.${s}`;
     expect(await verifyAccess(req(forged), cfg, t.keys, 1_900_000_000)).toBeNull();
   });
+  it("refuses service tokens, which carry no email", async () => {
+    const { email: _e, ...noEmail } = good;
+    const t = await makeToken({ ...noEmail, common_name: "abc.access" });
+    expect(await verifyAccess(req(t.token), cfg, t.keys, 1_900_000_000)).toBeNull();
+  });
   it("fails closed when Access is not configured", async () => {
     const t = await makeToken(good);
     expect(await verifyAccess(req(t.token), { teamDomain: "", aud: "" }, t.keys, 1_900_000_000)).toBeNull();
