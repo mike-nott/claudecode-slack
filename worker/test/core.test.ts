@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { setup, hello, envelope } from "./helpers";
+import { setup, hello, envelope, reaction } from "./helpers";
 import { MAX_BOT_STREAK } from "../src/core";
 
 describe("keys and apps", () => {
@@ -216,5 +216,66 @@ describe("session tools", () => {
     core.setBinding("claudecode", "C1", "project-a", "S1");
     await core.onClientMessage(conn, { type: "read_thread", id: "t1", chat_id: "C1", thread_ts: "1.0" });
     expect((conn.sent.at(-1) as any).data).toBe("[ts 1.0 (thread start)] alex: hi @claudecode");
+  });
+});
+
+describe("reactions", () => {
+  async function bound() {
+    const ctx = await setup();
+    const conn = ctx.sockets.connect(ctx.personId);
+    await hello(ctx.core, conn, "S1");
+    ctx.core.setBinding("claudecode", "C1", "project-a", "S1");
+    return { ...ctx, conn };
+  }
+
+  it("delivers a reaction to the bot's own message, with the message text", async () => {
+    const { core, slack, conn } = await bound();
+    expect(await core.handleEvent("claudecode", reaction({ reaction: "+1", ts: "30.0" }))).toBe("delivered");
+    const m = conn.sent.at(-1) as any;
+    expect(m.content).toBe('alex reacted :+1: to your message: "Shall I deploy it?"');
+    expect(m.meta).toMatchObject({ chat_id: "C1", ts: "30.0", kind: "reaction", reaction: "+1", sender: "human" });
+    expect(m.meta).not.toHaveProperty("thread_ts");
+    // No 👀 for a reaction.
+    expect(slack.named("reactions.add")).toHaveLength(0);
+  });
+
+  it("gives the thread when the reacted message is inside one", async () => {
+    const { core, conn } = await bound();
+    expect(await core.handleEvent("claudecode", reaction({ ts: "T5.0" }))).toBe("delivered");
+    expect((conn.sent.at(-1) as any).meta.thread_ts).toBe("40.0");
+  });
+
+  it("ignores reactions to other messages, its own reactions, strangers and repeats", async () => {
+    const { core } = await bound();
+    expect(await core.handleEvent("claudecode", reaction({ item_user: "UALEX" }))).toBe("not_addressed");
+    expect(await core.handleEvent("claudecode", reaction({ user: "UBOT", reaction: "eyes" }))).toBe("own");
+    expect(await core.handleEvent("claudecode", reaction({ user: "USTRANGER" }))).toBe("not_allowed");
+    expect(await core.handleEvent("claudecode", reaction({ ts: "31.0" }))).toBe("delivered");
+    expect(await core.handleEvent("claudecode", reaction({ ts: "31.0" }))).toBe("duplicate");
+  });
+
+  it("lets allowed bots react, and counts them in the loop guard", async () => {
+    const { core, conn } = await bound();
+    expect(await core.handleEvent("claudecode", reaction({ user: "UAGENT", ts: "32.0" }))).toBe("not_allowed");
+    core.setAllow("claudecode", "bot", "BOTHER", "other-agent", true);
+    expect(await core.handleEvent("claudecode", reaction({ user: "UAGENT", ts: "33.0" }))).toBe("delivered");
+    expect((conn.sent.at(-1) as any).meta).toMatchObject({ sender: "bot", user_id: "BOTHER" });
+    for (let i = 1; i < MAX_BOT_STREAK; i++) expect(await core.handleEvent("claudecode", reaction({ user: "UAGENT", ts: `${40 + i}.0` }))).toBe("delivered");
+    expect(await core.handleEvent("claudecode", reaction({ user: "UAGENT", ts: "60.0" }))).toBe("paused");
+  });
+
+  it("queues a reaction while the session is offline, without marks", async () => {
+    const { core, slack, sockets, personId } = await setup();
+    const conn = sockets.connect(personId);
+    await hello(core, conn, "S1");
+    core.setBinding("claudecode", "C1", "project-a", "S1");
+    sockets.drop(conn);
+    core.onClose(conn);
+    expect(await core.handleEvent("claudecode", reaction({ ts: "34.0" }))).toBe("queued");
+    const again = sockets.connect(personId);
+    await hello(core, again, "S1");
+    expect(again.sent.some((m: any) => m.type === "message" && m.meta.kind === "reaction")).toBe(true);
+    expect(slack.named("reactions.add")).toHaveLength(0);
+    expect(slack.named("reactions.remove")).toHaveLength(0);
   });
 });

@@ -59,7 +59,8 @@ export class Hub extends DurableObject<Env> {
 
   async handleSlackEvent(slug: string, envelope: SlackEnvelope) {
     const outcome = await this.core.handleEvent(slug, envelope);
-    console.log(`slack event ${envelope.event?.channel}:${envelope.event?.ts} -> ${outcome}`);
+    const e = envelope.event;
+    console.log(`slack ${e?.type === "reaction_added" ? "reaction" : "event"} ${e?.channel ?? e?.item?.channel}:${e?.ts ?? e?.item?.ts} -> ${outcome}`);
     return outcome;
   }
 

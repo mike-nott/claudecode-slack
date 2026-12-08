@@ -26,6 +26,7 @@ The system has two parts:
 
 - **Talking to a session.** Tag the bot in a linked channel, for example `@claudecode can you check why the build failed?`. The message arrives in the session, and Claude replies where you posted: in the main channel, or in the thread if you wrote in one. The reply is posted under the bot's name and the project's name, for example "claudecode (my-project)".
 - **Following up.** In the main channel, tag the bot every time. Inside a thread the session has already replied in, you can keep replying without the tag.
+- **Answering with an emoji.** React to a session's message, for example 👍 to a question it asked, and the reaction goes to the session as your answer. Reactions to other people's messages are ignored.
 - **Reactions.** 👀 means the message reached the session. ⏳ means the session is offline and the message is waiting for it. Waiting messages are delivered, in order, when the session next starts, and they're kept for 7 days.
 - **Untagged messages.** New messages that don't tag the bot are ignored, so people can talk in the channel without waking the session.
 - **Unlinked channels.** If the bot is tagged in a channel with no session linked, it says so.

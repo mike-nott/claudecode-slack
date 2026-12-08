@@ -13,6 +13,10 @@ export interface SlackEvent {
   channel: string;
   channel_type?: string;
   files?: Array<{ id: string; name?: string; mimetype?: string }>;
+  // reaction_added only (it has no channel or ts of its own; see item)
+  reaction?: string;
+  item_user?: string;
+  item?: { type: string; channel: string; ts: string };
 }
 
 export interface SlackEnvelope {

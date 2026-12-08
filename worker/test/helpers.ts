@@ -27,10 +27,16 @@ export class FakeSlack implements SlackApi {
       case "bots.info":
         return { ok: true, bot: { app_id: "A1", name: args.bot === "BOTHER" ? "other-agent" : "bot", icons: { image_72: "https://icons.example/" + args.bot + "_72.png" } } };
       case "users.info":
+        if (args.user === "UAGENT") return { ok: true, user: { is_bot: true, profile: { display_name: "other-agent", bot_id: "BOTHER" } } };
         return { ok: true, user: { profile: { display_name: args.user === "UALEX" ? "alex" : "someone" } } };
       case "chat.postMessage":
         return { ok: true, ts: `${++this.ts}.000100` };
       case "conversations.replies":
+        if (args.ts !== "1.0") {
+          // Messages with ts "T<n>" sit inside thread 40.0; others are in the main channel.
+          const inThread = String(args.ts).startsWith("T");
+          return { ok: true, messages: [{ ts: args.ts, user: "UBOT", text: "Shall I deploy it?", ...(inThread ? { thread_ts: "40.0" } : {}) }] };
+        }
         return { ok: true, messages: [{ ts: "1.0", user: "UALEX", text: "hi <@UBOT>", thread_ts: "1.0" }] };
       default:
         return { ok: true };
@@ -89,5 +95,18 @@ export function envelope(e: Partial<SlackEvent>): SlackEnvelope {
   return {
     type: "event_callback",
     event: { type: "message", channel: "C1", ts: `${++tsCounter}.0001`, user: "UALEX", text: "<@UBOT> hello", ...e } as SlackEvent,
+  };
+}
+
+export function reaction(r: { user?: string; reaction?: string; item_user?: string; ts?: string; channel?: string }): SlackEnvelope {
+  return {
+    type: "event_callback",
+    event: {
+      type: "reaction_added",
+      user: r.user ?? "UALEX",
+      reaction: r.reaction ?? "+1",
+      item_user: r.item_user ?? "UBOT",
+      item: { type: "message", channel: r.channel ?? "C1", ts: r.ts ?? "30.0" },
+    } as SlackEvent,
   };
 }

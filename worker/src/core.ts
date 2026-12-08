@@ -357,7 +357,8 @@ export class HubCore {
       conn.send({ type: "message", ...(JSON.parse(item.payload) as ChannelEvent) });
       this.sql.exec(`DELETE FROM queue WHERE id = ?`, item.id);
       const app = await this.getApp(item.app_slug);
-      if (app) {
+      // Queued reactions have no ⏳ to swap; their ts starts with "react:".
+      if (app && !String(item.ts).startsWith("react:")) {
         await this.slack.call(app.token, "reactions.remove", { channel: item.channel_id, timestamp: item.ts, name: REACT_QUEUED });
         await this.slack.call(app.token, "reactions.add", { channel: item.channel_id, timestamp: item.ts, name: REACT_DELIVERED });
       }
@@ -442,6 +443,7 @@ export class HubCore {
 
   async handleEvent(appSlug: string, env: SlackEnvelope): Promise<EventOutcome> {
     const e = env.event;
+    if (env.type === "event_callback" && e?.type === "reaction_added") return this.handleReaction(appSlug, e);
     if (env.type !== "event_callback" || !e || !isRoutableMessage(e)) return "ignored";
     const app = await this.getApp(appSlug);
     if (!app) return "ignored";
@@ -518,6 +520,102 @@ export class HubCore {
     );
     await this.slack.call(app.token, "reactions.add", { channel: e.channel, timestamp: e.ts, name: REACT_QUEUED });
     return "queued";
+  }
+
+  /**
+   * A reaction to one of the bot's own messages goes to the channel's session, so people can answer
+   * a question with an emoji. Reactions to anyone else's messages are ignored.
+   */
+  private async handleReaction(appSlug: string, e: SlackEvent): Promise<EventOutcome> {
+    const app = await this.getApp(appSlug);
+    if (!app || !e.item || e.item.type !== "message" || !e.user || !e.reaction) return "ignored";
+    const channel = e.item.channel;
+    const now = this.now();
+    const key = `${appSlug}:react:${channel}:${e.item.ts}:${e.user}:${e.reaction}`;
+    if (this.row(`SELECT key FROM seen WHERE key = ?`, key)) return "duplicate";
+    this.sql.exec(`INSERT INTO seen (key, at) VALUES (?, ?)`, key, now);
+
+    if (e.user === app.bot_user_id) return "own";
+    if (e.item_user !== app.bot_user_id) return "not_addressed";
+
+    // People are allowed by user id; bots by bot id, which a reaction doesn't carry.
+    let isBot = false;
+    let senderId = e.user;
+    let allowed = this.row(`SELECT 1 AS ok FROM allow WHERE app_slug = ? AND kind = 'user' AND slack_id = ?`, appSlug, e.user);
+    if (!allowed) {
+      const botId = await this.botIdOfUser(app, e.user);
+      if (botId) {
+        isBot = true;
+        senderId = botId;
+        allowed = this.row(`SELECT 1 AS ok FROM allow WHERE app_slug = ? AND kind = 'bot' AND slack_id = ?`, appSlug, botId);
+      }
+    }
+    if (!allowed) return "not_allowed";
+
+    const binding = this.row(`SELECT * FROM bindings WHERE app_slug = ? AND channel_id = ?`, appSlug, channel);
+    if (!binding) return "unbound";
+
+    const target = await this.fetchMessage(app, channel, e.item.ts);
+    const threadTs = target?.thread_ts && target.thread_ts !== target.ts ? target.thread_ts : undefined;
+    const stream = threadTs ?? "";
+    if (!isBot) this.resetStreak(appSlug, channel, stream);
+    else {
+      const t = this.touchThread(appSlug, channel, stream, binding.session_id);
+      if (t.paused) return "paused";
+      if (t.bot_streak + 1 > MAX_BOT_STREAK) return "paused";
+      this.sql.exec(`UPDATE threads SET bot_streak = ? WHERE app_slug = ? AND channel_id = ? AND thread_ts = ?`, t.bot_streak + 1, appSlug, channel, stream);
+    }
+
+    const sender = await this.nameOf(app, e.user, "user");
+    let excerpt = (target?.text ?? "").replace(/\s+/g, " ").trim();
+    if (excerpt.length > 200) excerpt = excerpt.slice(0, 200) + "…";
+    const event: ChannelEvent = {
+      content: `${sender} reacted :${e.reaction}: to your message${excerpt ? `: "${excerpt}"` : ""}`,
+      meta: {
+        chat_id: channel,
+        channel_name: binding.channel_name,
+        ...(threadTs ? { thread_ts: threadTs } : {}),
+        ts: e.item.ts,
+        user: sender,
+        user_id: senderId,
+        sender: isBot ? "bot" : "human",
+        kind: "reaction",
+        reaction: e.reaction,
+      },
+    };
+    const conn = this.liveConn(binding.session_id);
+    if (conn) {
+      conn.send({ type: "message", ...event });
+      return "delivered";
+    }
+    this.sql.exec(
+      `INSERT INTO queue (session_id, app_slug, channel_id, ts, payload, created_at) VALUES (?,?,?,?,?,?)`,
+      binding.session_id,
+      appSlug,
+      channel,
+      `react:${e.item.ts}`,
+      JSON.stringify(event),
+      now,
+    );
+    return "queued";
+  }
+
+  /** The message with this ts, whether it's in the main channel or inside a thread. */
+  private async fetchMessage(app: App, channel: string, ts: string): Promise<{ ts: string; text?: string; thread_ts?: string } | null> {
+    const r = await this.slack.call(app.token, "conversations.replies", { channel, ts, limit: "1", inclusive: "true" });
+    const hit = r.ok ? (r.messages ?? []).find((m: any) => m.ts === ts) : undefined;
+    if (hit) return hit;
+    const h = await this.slack.call(app.token, "conversations.history", { channel, latest: ts, oldest: ts, inclusive: "true", limit: "1" });
+    return (h.ok && (h.messages ?? []).find((m: any) => m.ts === ts)) || null;
+  }
+
+  private botIdCache = new Map<string, string | null>();
+  private async botIdOfUser(app: App, userId: string): Promise<string | null> {
+    if (this.botIdCache.has(userId)) return this.botIdCache.get(userId)!;
+    const r = await this.slack.call(app.token, "users.info", { user: userId });
+    const botId = r.ok && r.user?.is_bot ? (r.user.profile?.bot_id ?? null) : null;
+    this.botIdCache.set(userId, botId);
+    return botId;
   }
 
   private resetStreak(appSlug: string, channel: string, stream: string) {
