@@ -401,8 +401,8 @@ export class HubCore {
             thread_ts: msg.thread_ts,
             username: `${app.display_name} (${session?.label ?? "session"})`,
             ...(icon ? { icon_url: icon } : {}),
-            unfurl_links: "false",
-            unfurl_media: "false",
+            unfurl_links: "true",
+            unfurl_media: "true",
           });
           if (!r.ok) return result({ ok: false, error: `Slack error: ${r.error}` });
           firstTs ??= r.ts;
