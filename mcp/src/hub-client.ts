@@ -54,14 +54,14 @@ export class HubClient extends EventEmitter {
     if (this.connected) this.ws!.send(JSON.stringify(this.o.hello()));
   }
 
-  request(body: RequestBody): Promise<unknown> {
+  request(body: RequestBody, timeoutMs = this.o.requestTimeoutMs): Promise<unknown> {
     if (!this.connected) return Promise.reject(new Error("not connected to the hub"));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("the hub did not answer in time"));
-      }, this.o.requestTimeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.ws!.send(JSON.stringify({ ...body, id }));
     });

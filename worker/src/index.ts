@@ -28,8 +28,8 @@ export default {
       return new Response("ok");
     }
 
-    // Local MCP connections (authenticated by the person's hub key inside the DO).
-    if (url.pathname === "/ws") return hub(env).fetch(req);
+    // Local MCP connections and their file downloads (authenticated by the person's hub key inside the DO).
+    if (url.pathname === "/ws" || url.pathname.startsWith("/ws/files/")) return hub(env).fetch(req);
 
     // Everything else (the admin page at / and its API): Cloudflare Access only.
     const open = env.DEV_ADMIN_OPEN === "1" && url.hostname === "localhost";

@@ -47,7 +47,7 @@ Cloudflare creates the DNS record for the custom domain. The key isn't stored an
 The admin page is served at the hub's root. It refuses every visitor until Access is set up. Two paths must stay outside Access, because machines call them:
 
 - **`/slack/…`:** Slack's events, checked with Slack's signature.
-- **`/ws`:** the sessions' connections, checked with the hub key.
+- **`/ws`:** the sessions' connections and file downloads, checked with the hub key.
 
 Do the following in the Cloudflare dashboard, under **Zero Trust → Access → Applications**:
 
@@ -101,6 +101,17 @@ Each person gets their own Slack app, so tagging `@claudecode-sam` only ever rea
 4. **Let them into the channels.** Invite their bot to the channels they work in. If they're not in your workspace, add them as a guest in those channels.
 
 Only the people allowed by Access can open the admin page. So unless you add your colleague to the Access policy, you link their sessions to channels for them.
+
+## Adding file permissions to an existing app
+
+Apps made before file support need two more permissions. Text messages keep working without them.
+
+1. Open the app at [api.slack.com/apps](https://api.slack.com/apps), and go to **OAuth & Permissions → Scopes → Bot Token Scopes**.
+2. Add `files:read` and `files:write`.
+3. Click **reinstall your app** in the notice at the top of the page, and approve it.
+4. Compare the **Bot User OAuth Token** with the one you saved. If it changed, enter the new one on the hub's admin page under **Slack apps**.
+
+Do this for each person's app. Each person also needs to [update their local install](INSTALL.md#updating).
 
 ## Operating the hub
 

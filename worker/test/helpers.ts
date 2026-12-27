@@ -68,7 +68,7 @@ export async function setup() {
   const slack = new FakeSlack();
   const sockets = new FakeSockets();
   let now = 1_700_000_000_000;
-  const core = new HubCore({ sql: memorySql(), slack, sockets, encryptionKey: KEY, now: () => now });
+  const core = new HubCore({ sql: memorySql(), slack, sockets, encryptionKey: KEY, now: () => now, sleep: async () => {} });
   await core.setupApp({ slug: "claudecode", token: "xoxb-test", signing_secret: "shh" });
   const person = await core.createPerson("Alex", "claudecode");
   const personId = (await core.authenticate(person.key))!.id;

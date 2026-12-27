@@ -2,6 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { HubCore, type Conn } from "./core";
 import { slackApi } from "./slack/client";
+import { downloadSlackFile } from "./slack/files";
 import { verifySlackSignature } from "./slack/verify";
 import type { SlackEnvelope } from "./slack/events";
 import type { ClientMessage, ServerMessage } from "./protocol";
@@ -68,8 +69,19 @@ export class Hub extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/ws") return this.acceptSocket(req);
+    const file = url.pathname.match(/^\/ws\/files\/([^/]+)$/);
+    if (file && req.method === "GET") return this.file(req, file[1], url.searchParams.get("size") === "small");
     if (url.pathname.startsWith("/api/")) return this.api(req, url);
     return new Response("not found", { status: 404 });
+  }
+
+  /** Send a session a Slack file. The person's hub key is checked here; the Slack token stays in the hub. */
+  private async file(req: Request, id: string, small: boolean): Promise<Response> {
+    const person = await this.core.authenticate(req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? null);
+    if (!person) return Response.json({ error: "unauthorised" }, { status: 401 });
+    const f = await this.core.fileForPerson(person, id, small);
+    if (!f.ok) return Response.json({ error: f.error }, { status: f.status });
+    return downloadSlackFile(f);
   }
 
   private async acceptSocket(req: Request): Promise<Response> {

@@ -12,7 +12,8 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.js";
 import { HubClient } from "./hub-client.js";
-import { PROTOCOL_VERSION, type ChannelEvent, type ClientMessage } from "./protocol.js";
+import { checkFiles, getFile, uploadFile } from "./files.js";
+import { PROTOCOL_VERSION, type ChannelEvent, type ClientMessage, type UploadTicket } from "./protocol.js";
 import {
   cacheDir,
   ensureCacheDir,
@@ -26,7 +27,7 @@ import {
   sessionLabel,
 } from "./identity.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 ensureCacheDir();
 const logFile = join(cacheDir, `mcp-${process.pid}.log`);
@@ -69,7 +70,7 @@ const hello = (): ClientMessage => ({
 const instructions = [
   'Slack messages arrive as <channel source="slack" chat_id="..." user="..." sender="human|bot">, with thread_ts="..." when the message is inside a thread.',
   "Each one ends with the hub's rules for answering it. Follow those rules.",
-  "Answer with the reply tool. Use read_thread and read_channel for earlier messages.",
+  "Answer with the reply tool, which can also attach images and other files. Use read_thread and read_channel for earlier messages, and get_file to open a file someone attached.",
 ].join(" ");
 
 const mcp = new Server(
@@ -105,15 +106,16 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
       name: "reply",
-      description: "Post a message in a Slack channel this session is connected to. Pass thread_ts only when answering a message that has one; without it the message goes in the main channel.",
+      description: "Post a message in a Slack channel this session is connected to. Pass thread_ts only when answering a message that has one; without it the message goes in the main channel. Attach images or other files from this computer with files.",
       inputSchema: {
         type: "object",
         properties: {
           chat_id: { type: "string", description: "Channel id, from the chat_id attribute of the incoming message" },
-          text: { type: "string", description: "Message text (markdown is converted for Slack)" },
+          text: { type: "string", description: "Message text (markdown is converted for Slack). May be left out when files are attached." },
+          files: { type: "array", items: { type: "string" }, description: "Paths of local files to attach, of any type. Images show as pictures. Everyone in the channel can open them." },
           thread_ts: { type: "string", description: "Thread to reply in, from the message's thread_ts attribute. Leave out for messages in the main channel." },
         },
-        required: ["chat_id", "text"],
+        required: ["chat_id"],
       },
     },
     {
@@ -132,6 +134,15 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
         type: "object",
         properties: { chat_id: { type: "string" }, limit: { type: "number", description: "1-100, default 20" } },
         required: ["chat_id"],
+      },
+    },
+    {
+      name: "get_file",
+      description: "Open a file attached to a Slack message, using the file_id shown with it. Saves it on this computer and gives the path. Images are also shown.",
+      inputSchema: {
+        type: "object",
+        properties: { file_id: { type: "string", description: "The file_id shown in the message, for example F0123ABCD" } },
+        required: ["file_id"],
       },
     },
     {
@@ -156,8 +167,21 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   if (problem) return text(problem, true);
   try {
     if (name === "reply") {
-      await hub!.request({ type: "reply", chat_id: args.chat_id, text: args.text, thread_ts: args.thread_ts });
-      return text("sent");
+      const local = await checkFiles(args.files ?? [], cwd);
+      const files = [];
+      for (const f of local) {
+        files.push(await uploadFile(f, async (filename, length) => (await hub!.request({ type: "upload_start", chat_id: args.chat_id, filename, length })) as UploadTicket));
+      }
+      await hub!.request(
+        { type: "reply", chat_id: args.chat_id, text: args.text ?? "", thread_ts: args.thread_ts, ...(files.length ? { files } : {}) },
+        files.length ? 60_000 : undefined,
+      );
+      return text(files.length ? `sent with ${files.length} file${files.length > 1 ? "s" : ""}` : "sent");
+    }
+    if (name === "get_file") {
+      const f = await getFile({ hubUrl: config!.hub_url, key: config!.key, id: String(args.file_id ?? ""), dir: join(cacheDir, "files") });
+      const about = [`${f.name} (${f.mimetype}), saved to ${f.path}`, f.note].filter(Boolean).join("\n");
+      return { content: [{ type: "text" as const, text: about }, ...(f.picture ? [{ type: "image" as const, ...f.picture }] : [])], isError: false };
     }
     if (name === "read_thread") {
       return text(String(await hub!.request({ type: "read_thread", chat_id: args.chat_id, thread_ts: args.thread_ts })) || "(empty)");

@@ -3,10 +3,11 @@
  * The DO (hub.ts) supplies SQL storage, the live sockets and the Slack client.
  */
 import type { ClientMessage, ServerMessage, SessionInfo, ChannelEvent } from "./protocol";
-import type { SlackApi } from "./slack/client";
-import { type SlackEnvelope, type SlackEvent, isRoutableMessage, mentions, addressedToSomeoneElse } from "./slack/events";
+import type { SlackApi, SlackResponse } from "./slack/client";
+import { type SlackEnvelope, type SlackEvent, type SlackFile, isRoutableMessage, mentions, addressedToSomeoneElse, describeFiles } from "./slack/events";
+import { fileChannels, slackFileUrl } from "./slack/files";
 import { toMrkdwn, chunkMrkdwn } from "./slack/format";
-import { withRules } from "./rules";
+import { withRules, clientHasFiles } from "./rules";
 import { encrypt, decrypt, sha256Hex, newHubKey } from "./crypto";
 
 export interface Sql {
@@ -33,6 +34,7 @@ export interface Deps {
   sockets: Sockets;
   encryptionKey: string;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const MAX_BOT_STREAK = 10;
@@ -72,6 +74,15 @@ interface App {
   signing_secret: string;
 }
 
+export type FileLookup =
+  | { ok: true; url: string; token: string; name: string; mimetype: string; width?: number; height?: number }
+  | { ok: false; status: number; error: string };
+
+function slackError(app: App, r: SlackResponse): string {
+  if (r.error !== "missing_scope") return `Slack error: ${r.error}`;
+  return `the Slack app "${app.display_name}" needs the ${r.needed ?? "files:read and files:write"} permission: add it in the app's settings and reinstall the app`;
+}
+
 export type EventOutcome =
   | "ignored"
   | "duplicate"
@@ -89,6 +100,7 @@ export class HubCore {
   private sockets: Sockets;
   private encKey: string;
   private now: () => number;
+  private sleep: (ms: number) => Promise<void>;
   private appCache = new Map<string, App>();
   private iconCache = new Map<string, { url: string; at: number }>();
 
@@ -98,6 +110,7 @@ export class HubCore {
     this.sockets = deps.sockets;
     this.encKey = deps.encryptionKey;
     this.now = deps.now ?? Date.now;
+    this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) this.sql.exec(stmt);
   }
 
@@ -391,25 +404,49 @@ export class HubCore {
 
       if (msg.type === "reply") {
         const session = this.row(`SELECT label FROM sessions WHERE session_id = ?`, conn.session_id);
-        const chunks = chunkMrkdwn(toMrkdwn(msg.text));
+        const files = msg.files ?? [];
+        const chunks = msg.text?.trim() ? chunkMrkdwn(toMrkdwn(msg.text)) : [];
+        if (!chunks.length && !files.length) return result({ ok: false, error: "nothing to post: give text, files or both" });
+        // Short text goes on the same message as the files; longer text is posted before them.
+        const comment = files.length && chunks.length === 1 ? chunks.pop() : undefined;
         const icon = await this.appIcon(app);
+        const identity = { username: `${app.display_name} (${session?.label ?? "session"})`, ...(icon ? { icon_url: icon } : {}) };
         let firstTs: string | undefined;
         for (const chunk of chunks) {
           const r = await this.slack.call(app.token, "chat.postMessage", {
             channel: msg.chat_id,
             text: chunk,
             thread_ts: msg.thread_ts,
-            username: `${app.display_name} (${session?.label ?? "session"})`,
-            ...(icon ? { icon_url: icon } : {}),
+            ...identity,
             unfurl_links: "true",
             unfurl_media: "true",
           });
-          if (!r.ok) return result({ ok: false, error: `Slack error: ${r.error}` });
+          if (!r.ok) return result({ ok: false, error: slackError(app, r) });
           firstTs ??= r.ts;
         }
         // The session is now part of this thread, so replies there reach it without a tag.
-        this.touchThread(app.slug, msg.chat_id, msg.thread_ts ?? firstTs!, conn.session_id);
-        return result({ ok: true, data: { ts: firstTs, thread_ts: msg.thread_ts ?? firstTs } });
+        const thread = msg.thread_ts ?? firstTs;
+        if (thread) this.touchThread(app.slug, msg.chat_id, thread, conn.session_id);
+        if (files.length) {
+          const r = await this.slack.call(app.token, "files.completeUploadExternal", {
+            files: files.map((f) => ({ id: f.id, title: f.title })),
+            channel_id: msg.chat_id,
+            thread_ts: msg.thread_ts,
+            initial_comment: comment,
+            ...identity,
+          });
+          if (!r.ok) return result({ ok: false, error: `${firstTs ? "the text was posted, but not the files: " : ""}${slackError(app, r)}` });
+        }
+        result({ ok: true, data: { ts: firstTs, thread_ts: thread } });
+        // Slack doesn't say which message the files became, so look it up to follow its thread too.
+        if (files.length && !msg.thread_ts) await this.followFileMessage(app, msg.chat_id, files[0].id, conn.session_id);
+        return;
+      }
+
+      if (msg.type === "upload_start") {
+        const r = await this.slack.call(app.token, "files.getUploadURLExternal", { filename: msg.filename, length: String(msg.length) });
+        if (!r.ok) return result({ ok: false, error: slackError(app, r) });
+        return result({ ok: true, data: { upload_url: r.upload_url, file_id: r.file_id } });
       }
 
       if (msg.type === "read_thread") {
@@ -430,12 +467,59 @@ export class HubCore {
     }
   }
 
+  /** Slack posts uploaded files a moment later; find that message so untagged replies in its thread arrive. */
+  private async followFileMessage(app: App, channel: string, fileId: string, sessionId: string) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (attempt) await this.sleep(1000);
+      const r = await this.slack.call(app.token, "files.info", { file: fileId });
+      if (!r.ok) break;
+      const shares = r.file?.shares ?? {};
+      const ts = (shares.private?.[channel] ?? shares.public?.[channel])?.[0]?.ts;
+      if (ts) {
+        this.touchThread(app.slug, channel, ts, sessionId);
+        return;
+      }
+    }
+    console.error(`could not find the message for file ${fileId}: its thread needs a tag`);
+  }
+
+  /**
+   * Where to download a file from, if this person may have it: it must be shared in a channel
+   * linked to one of their sessions, and be stored by Slack itself.
+   */
+  async fileForPerson(person: { id: string; app_slug: string }, fileId: string, small: boolean): Promise<FileLookup> {
+    if (!/^F[A-Z0-9]+$/.test(fileId)) return { ok: false, status: 400, error: "that is not a Slack file id" };
+    const app = await this.getApp(person.app_slug);
+    if (!app) return { ok: false, status: 400, error: "no Slack app configured for this person" };
+    const r = await this.slack.call(app.token, "files.info", { file: fileId });
+    if (!r.ok) return { ok: false, status: r.error === "file_not_found" ? 404 : 502, error: slackError(app, r) };
+    const linked = this.rows<{ channel_id: string }>(
+      `SELECT b.channel_id FROM bindings b JOIN sessions s ON s.session_id = b.session_id WHERE b.app_slug = ? AND s.person_id = ?`,
+      app.slug,
+      person.id,
+    ).map((b) => b.channel_id);
+    const shared = fileChannels(r.file);
+    if (!linked.some((c) => shared.has(c))) return { ok: false, status: 403, error: "this file is not in a channel linked to your sessions" };
+    if (r.file.is_external || r.file.mode === "external") return { ok: false, status: 400, error: "this file is stored outside Slack, so the hub can't fetch it" };
+    const url = slackFileUrl(r.file, small);
+    if (!url) return { ok: false, status: 404, error: small ? "Slack has no smaller copy of this file" : "Slack gave no download address for this file" };
+    return {
+      ok: true,
+      url,
+      token: app.token,
+      name: r.file.name ?? r.file.title ?? fileId,
+      mimetype: r.file.mimetype ?? "application/octet-stream",
+      width: r.file.original_w,
+      height: r.file.original_h,
+    };
+  }
+
   private async formatMessages(app: App, messages: SlackEvent[]): Promise<string> {
     const lines: string[] = [];
     for (const m of messages) {
       const who = m.bot_id ? (m.username ?? (await this.nameOf(app, m.bot_id, "bot"))) : await this.nameOf(app, m.user ?? "", "user");
       const reply = m.thread_ts && m.thread_ts !== m.ts ? " (in thread)" : m.thread_ts ? " (thread start)" : "";
-      lines.push(`[ts ${m.ts}${reply}] ${who}: ${await this.resolveMentions(app, m.text ?? "")}`);
+      lines.push(`[ts ${m.ts}${reply}] ${who}: ${await this.resolveMentions(app, m.text ?? "")}${describeFiles(m.files)}`);
     }
     return lines.join("\n");
   }
@@ -602,7 +686,7 @@ export class HubCore {
   }
 
   /** The message with this ts, whether it's in the main channel or inside a thread. */
-  private async fetchMessage(app: App, channel: string, ts: string): Promise<{ ts: string; text?: string; thread_ts?: string } | null> {
+  private async fetchMessage(app: App, channel: string, ts: string): Promise<{ ts: string; text?: string; thread_ts?: string; files?: SlackFile[] } | null> {
     const r = await this.slack.call(app.token, "conversations.replies", { channel, ts, limit: "1", inclusive: "true" });
     const hit = r.ok ? (r.messages ?? []).find((m: any) => m.ts === ts) : undefined;
     if (hit) return hit;
@@ -622,7 +706,8 @@ export class HubCore {
   /** Send an event to a session, with the current answering rules attached. */
   private deliver(conn: Conn, event: ChannelEvent) {
     const kind = event.meta.kind === "reaction" ? "reaction" : "message";
-    conn.send({ type: "message", content: withRules(event.content, kind), meta: event.meta });
+    const version = this.row(`SELECT client_version FROM sessions WHERE session_id = ?`, conn.session_id)?.client_version;
+    conn.send({ type: "message", content: withRules(event.content, kind, clientHasFiles(version)), meta: event.meta });
   }
 
   private resetStreak(appSlug: string, channel: string, stream: string) {
@@ -645,7 +730,9 @@ export class HubCore {
   private async toChannelEvent(app: App, e: SlackEvent, channelName: string, isBot: boolean): Promise<ChannelEvent> {
     const sender = isBot ? (e.username ?? (await this.nameOf(app, e.bot_id!, "bot"))) : await this.nameOf(app, e.user!, "user");
     let content = await this.resolveMentions(app, e.text ?? "");
-    for (const f of e.files ?? []) content += `\n[attached file: ${f.name ?? f.id}]`;
+    // The app_mention copy of a message can arrive first, and may leave the files out.
+    const files = e.files ?? (e.type === "app_mention" ? (await this.fetchMessage(app, e.channel, e.ts))?.files : undefined);
+    if (files?.length) content += `${describeFiles(files)}\n(Open a file with the get_file tool. If you don't have that tool, this session needs an updated client and a restart.)`;
     return {
       content,
       meta: {

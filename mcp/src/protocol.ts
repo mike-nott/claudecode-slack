@@ -17,9 +17,22 @@ export interface SessionInfo {
   client_version: string;
 }
 
+/** A file already sent to Slack's upload address, waiting to be posted with a reply. */
+export interface UploadedFile {
+  id: string;
+  title: string;
+}
+
+/** Answer to upload_start: the client sends the bytes straight to upload_url. */
+export interface UploadTicket {
+  upload_url: string;
+  file_id: string;
+}
+
 export type ClientMessage =
   | ({ type: "hello"; protocol: number } & SessionInfo)
-  | { type: "reply"; id: string; chat_id: string; text: string; thread_ts?: string }
+  | { type: "reply"; id: string; chat_id: string; text: string; thread_ts?: string; files?: UploadedFile[] }
+  | { type: "upload_start"; id: string; chat_id: string; filename: string; length: number }
   | { type: "read_thread"; id: string; chat_id: string; thread_ts: string }
   | { type: "read_channel"; id: string; chat_id: string; limit?: number }
   | { type: "status"; id: string };

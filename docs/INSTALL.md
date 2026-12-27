@@ -97,6 +97,11 @@ cd mcp && npm ci && npm run build
 
 Then restart your sessions. A resumed session keeps its channel.
 
+## Files
+
+- **Files a session opens** are saved in `~/.cache/claudecode-slack/files/`, readable only by you. Nothing deletes them automatically, so clear the folder when you like.
+- **Files a session posts** go straight from your machine to Slack.
+
 ## Uninstalling
 
 ```sh
@@ -114,4 +119,5 @@ This removes the MCP server and the hook. It keeps your config file. Remove the 
   - The sender must be on the allow list.
   - The channel must be linked to your session.
   - Your bot must be a member of the channel.
+- **A session can't open or attach files.** Update as above and restart the session. If the error names a missing permission, the person who runs the hub needs to [add it to your Slack app](HOSTING.md#adding-file-permissions-to-an-existing-app).
 - **⏳ on a message.** Your session isn't running. The message arrives when you start or resume the session.
