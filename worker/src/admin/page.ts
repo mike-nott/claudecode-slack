@@ -98,7 +98,7 @@ export function adminPage(origin: string, siblings: Sibling[] = []): string {
 <body>
 <header><div class="bar">
   <div class="logo">CC</div>
-  <div><h1>ClaudeCode Slack Hub</h1><div class="sub">Connect live ClaudeCode and Codex sessions to Slack channels</div></div>
+  <div><h1>ClaudeCode Slack Hub</h1><div class="sub">Connect live ClaudeCode, Codex and OMP sessions to Slack channels</div></div>
   <div class="live-count" id="liveCount"></div>
 </div>${tabs(siblings, origin + "/")}</header>
 
@@ -117,7 +117,7 @@ export function adminPage(origin: string, siblings: Sibling[] = []): string {
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>People and hub keys</h2><div class="hint">Each install uses its key to connect. ClaudeCode and Codex each have their own app and key.</div></div>
+  <div class="card-head"><h2>People and hub keys</h2><div class="hint">Each install uses its key to connect. ClaudeCode, Codex and OMP each have their own app and key.</div></div>
   <table id="people"><thead><tr><th>Name</th><th>App</th><th>Key</th><th>Created</th><th></th></tr></thead><tbody></tbody></table>
   <div class="card-foot"><form id="personForm"><input name="name" placeholder="Name" required><select name="app"></select><button class="btn">Create key</button></form><div id="newKey"></div></div>
 </section>
@@ -176,7 +176,7 @@ async function load() {
       const current = bound[0] ? bound[0].channel_id : "";
       const opts = '<option value="">— none —</option>' + list.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === current ? " selected" : "") + ">" +
         (c.is_private ? "🔒 " : "#") + esc(c.name) + (s.bindings.some((b) => b.channel_id === c.id && b.app_slug === app && b.session_id !== x.session_id) ? " (in use)" : "") + "</option>").join("");
-      rows.push('<tr><td><span class="pill' + (x.live ? ' live">live' : '">offline') + "</span></td><td><b>" + esc(x.label) + "</b><br><span class=muted>" + (x.agent === "codex" ? "Codex" : "ClaudeCode") + "</span> <code class=muted>" + esc(x.session_id.slice(0, 8)) +
+      rows.push('<tr><td><span class="pill' + (x.live ? ' live">live' : '">offline') + "</span></td><td><b>" + esc(x.label) + "</b><br><span class=muted>" + ({ codex: "Codex", omp: "OMP" }[x.agent] || "ClaudeCode") + "</span> <code class=muted>" + esc(x.session_id.slice(0, 8)) +
         "</code>" + (queued[x.session_id] ? ' <span class="badge">' + queued[x.session_id] + " waiting</span>" : "") + "</td><td>" + esc(x.person) + "</td><td>" + esc(x.host) + "<br><span class=muted>" + esc(x.cwd) +
         "</span></td><td>" + (x.live ? "now" : ago(x.last_seen)) + '</td><td><select data-bind="' + esc(x.session_id) + '" data-app="' + esc(app) + '" data-current="' + esc(current) + '">' + opts +
         "</select></td><td>" + (x.live ? "" : '<button class="btn ghost danger" data-forget="' + esc(x.session_id) + '">Forget</button>') + "</td></tr>");

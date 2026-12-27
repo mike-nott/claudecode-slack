@@ -98,14 +98,14 @@ export function currentCodexSession(files: string[]): CodexSession | null {
 }
 
 /**
- * Codex shows queued messages as if the user had typed them, so say where this one came from.
+ * Codex and OMP show messages as if the user had typed them, so say where this one came from.
  * Starting with the label also means Slack text is never read as a slash command.
  */
-export function codexMessage({ content, meta }: ChannelEvent): string {
+export function typedMessage({ content, meta }: ChannelEvent, hint = ""): string {
   const what = meta.kind === "reaction" ? "Slack reaction" : "Slack message";
   const who = `${meta.user || "someone"} (${meta.sender === "bot" ? "bot" : "person"})`;
   const where = `chat_id ${meta.chat_id}${meta.thread_ts ? `, thread_ts ${meta.thread_ts}` : ""}`;
-  return `[${what} from ${who} in #${meta.channel_name || meta.chat_id}, ${where}. It came through the Slack hub and was not typed in this terminal.]\n\n${content}`;
+  return `[${what} from ${who} in #${meta.channel_name || meta.chat_id}, ${where}. It came through the Slack hub and was not typed in this terminal.${hint ? ` ${hint}` : ""}]\n\n${content}`;
 }
 
 export type Run = (args: string[]) => Promise<void>;

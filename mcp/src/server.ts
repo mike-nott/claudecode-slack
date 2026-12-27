@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * claudecode-slack server. Claude Code, or Codex with --agent codex, starts one per session.
+ * claudecode-slack server. Claude Code starts one per session, as do Codex (--agent codex) and
+ * the OMP add-on (--agent omp).
  * It connects to the hub, passes Slack messages into the session, and gives the agent tools
  * to reply and read Slack context.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsRequestSchema, CallToolRequestSchema, EmptyResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { appendFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -14,11 +15,12 @@ import { loadConfig } from "./config.js";
 import { HubClient } from "./hub-client.js";
 import { checkFiles, getFile, uploadFile } from "./files.js";
 import { PROTOCOL_VERSION, type ChannelEvent, type ClientMessage, type UploadTicket } from "./protocol.js";
-import { claudeAgent, codexAgent, type Agent } from "./agents.js";
+import { TOOLS } from "./tools.js";
+import { claudeAgent, codexAgent, ompAgent, type Agent } from "./agents.js";
 import { inOrder } from "./codex.js";
 import { cacheDir, ensureCacheDir, cleanStaleHookFiles, gitRemote, sessionLabel } from "./identity.js";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 ensureCacheDir();
 const logFile = join(cacheDir, `mcp-${process.pid}.log`);
@@ -31,8 +33,18 @@ const log = (...a: unknown[]) => {
 };
 
 cleanStaleHookFiles();
-const agent: Agent = process.argv.includes("codex")
-  ? codexAgent(log)
+const wanted = process.argv[process.argv.indexOf("--agent") + 1];
+const agent: Agent =
+  wanted === "codex" ? codexAgent(log)
+  : wanted === "omp" ? ompAgent({
+      // The add-on answers once the session has the message, which can be much later if it's busy.
+      send: async (text) => void (await mcp.request({ method: "slack/deliver", params: { text } } as any, EmptyResultSchema, { timeout: 7 * 86_400_000 })),
+      onSession: (handler) => {
+        mcp.fallbackNotificationHandler = async (n) => {
+          if (n.method === "slack/session") handler(n.params as { id: string; previous?: string });
+        };
+      },
+    }, log)
   : claudeAgent((m) => mcp.notification({ method: "notifications/claude/channel", params: { content: m.content, meta: m.meta } }), log);
 const config = loadConfig(agent.name);
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -41,6 +53,7 @@ let sessionId = "";
 let previousSessionId: string | undefined;
 let bindings: Array<{ chat_id: string; channel_name: string }> = [];
 let person = "";
+let closing = false;
 
 log("start", { pid: process.pid, agent: agent.name, agentPid: agent.pid, enabled: agent.enabled, cwd, configured: Boolean(config) });
 
@@ -73,22 +86,27 @@ hub?.on("welcome", (m: { person: string; bindings: typeof bindings }) => {
   log("welcome", m);
 });
 const oneAtATime = inOrder();
-hub?.on("message", (m: ChannelEvent) =>
-  oneAtATime(async () => {
+const waiting = new Set<ChannelEvent>();
+// Answers where the message was, so it isn't left waiting without anyone knowing.
+const tell = (m: ChannelEvent, text: string) =>
+  hub!.request({ type: "reply", chat_id: m.meta.chat_id, text, thread_ts: m.meta.thread_ts }).catch((x) => log("could not say so in Slack", String(x)));
+hub?.on("message", (m: ChannelEvent) => {
+  waiting.add(m);
+  return oneAtATime(async () => {
     log("message in", { chat_id: m.meta.chat_id, ts: m.meta.ts, user: m.meta.user });
-    // Answers where the message was, so it isn't left waiting without anyone knowing.
-    const tell = (text: string) =>
-      hub.request({ type: "reply", chat_id: m.meta.chat_id, text, thread_ts: m.meta.thread_ts }).catch((x) => log("could not say so in Slack", String(x)));
     try {
       const note = await agent.deliver(m);
-      if (note) await tell(note);
+      if (note) await tell(m, note);
     } catch (e) {
+      if (closing) return;
       const why = e instanceof Error ? e.message : String(e);
       log("delivery failed", why);
-      await tell(`This message didn't reach the session: ${why}`);
+      await tell(m, `This message didn't reach the session: ${why}`);
+    } finally {
+      if (!closing) waiting.delete(m);
     }
-  }),
-);
+  });
+});
 hub?.on("error", (m: { error: string }) => log("hub error", m.error));
 
 const notReady = (): string | null => {
@@ -102,54 +120,7 @@ const notReady = (): string | null => {
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], isError });
 
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [
-    {
-      name: "reply",
-      description: "Post a message in a Slack channel this session is connected to. Pass thread_ts only when answering a message that has one; without it the message goes in the main channel. Attach images or other files from this computer with files.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          chat_id: { type: "string", description: "Channel id, from the chat_id attribute of the incoming message" },
-          text: { type: "string", description: "Message text (markdown is converted for Slack). May be left out when files are attached." },
-          files: { type: "array", items: { type: "string" }, description: "Paths of local files to attach, of any type. Images show as pictures. Everyone in the channel can open them." },
-          thread_ts: { type: "string", description: "Thread to reply in, from the message's thread_ts attribute. Leave out for messages in the main channel." },
-        },
-        required: ["chat_id"],
-      },
-    },
-    {
-      name: "read_thread",
-      description: "Read the messages in a Slack thread in a connected channel.",
-      inputSchema: {
-        type: "object",
-        properties: { chat_id: { type: "string" }, thread_ts: { type: "string" } },
-        required: ["chat_id", "thread_ts"],
-      },
-    },
-    {
-      name: "read_channel",
-      description: "Read recent messages in a connected Slack channel, oldest first.",
-      inputSchema: {
-        type: "object",
-        properties: { chat_id: { type: "string" }, limit: { type: "number", description: "1-100, default 20" } },
-        required: ["chat_id"],
-      },
-    },
-    {
-      name: "get_file",
-      description: "Open a file attached to a Slack message, using the file_id shown with it. Saves it on this computer and gives the path. Images are also shown.",
-      inputSchema: {
-        type: "object",
-        properties: { file_id: { type: "string", description: "The file_id shown in the message, for example F0123ABCD" } },
-        required: ["file_id"],
-      },
-    },
-    {
-      name: "status",
-      description: "Show whether this session is connected to Slack, and which channels it is bound to.",
-      inputSchema: { type: "object", properties: {} },
-    },
-  ],
+  tools: TOOLS,
 }));
 
 mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -175,7 +146,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
         { type: "reply", chat_id: args.chat_id, text: args.text ?? "", thread_ts: args.thread_ts, ...(files.length ? { files } : {}) },
         files.length ? 60_000 : undefined,
       );
-      return text(files.length ? `sent with ${files.length} file${files.length > 1 ? "s" : ""}` : "sent");
+      // Say where it went: OMP's advisor sees little else, and asks for a second post if it can't tell.
+      return text(`sent ${args.thread_ts ? `in thread ${args.thread_ts}` : "in the main channel"}${files.length ? ` with ${files.length} file${files.length > 1 ? "s" : ""}` : ""}`);
     }
     if (name === "get_file") {
       const f = await getFile({ hubUrl: config!.hub_url, key: config!.key, id: String(args.file_id ?? ""), dir: join(cacheDir, "files") });
@@ -206,9 +178,17 @@ if (hub && agent.enabled) {
   });
 }
 
-const shutdown = () => {
+const shutdown = async () => {
+  if (closing) return;
+  closing = true;
+  // Only OMP makes messages wait here. The hub thinks they were read, so say that they weren't.
+  if (agent.name === "omp" && hub?.connected) {
+    const told = [...waiting].map((m) => tell(m, "The session was closed before it read this message. Send it again when the session is back."));
+    await Promise.race([Promise.all(told), new Promise((r) => setTimeout(r, 5000))]);
+  }
   hub?.stop();
   process.exit(0);
 };
 process.stdin.on("close", shutdown);
 process.on("SIGTERM", shutdown);
+process.on("SIGHUP", shutdown);

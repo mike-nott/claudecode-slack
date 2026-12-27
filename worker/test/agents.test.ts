@@ -32,6 +32,12 @@ describe("Claude Code and Codex side by side", () => {
     expect(sessions).toEqual({ S1: ["claude", "claudecode"], X1: ["codex", "codex"] });
   });
 
+  it("records OMP sessions", async () => {
+    const { core, codex } = await both();
+    await core.onHello(codex, info("O1", "omp"));
+    expect(core.state().sessions.find((x: any) => x.session_id === "O1").agent).toBe("omp");
+  });
+
   it("sends a message only to the bot that was tagged", async () => {
     const { core, claude, codex } = await both();
     const text = (id: string, ts: string) => envelope({ type: "message", channel: "C1", ts, user: "UALEX", text: `<@${id}> hi` });

@@ -1,13 +1,13 @@
 # ClaudeCode Slack
 
-Connect your live Claude Code and Codex terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
+Connect your live Claude Code, Codex and OMP terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
 
 It's built for a small team that already works with Claude Code in the terminal and keeps a Slack channel per project:
 
 - **People and agents can talk to sessions.** Tag `@claudecode` in a project channel to ask the session working on that project a question, or give it a job. Other bots, such as your own agents, can do the same if you allow them.
 - **Each person gets their own bot.** Each person has their own Slack bot, for example `@claudecode` for you and `@claudecode-sam` for a colleague, so a tag always reaches the right person's session.
 - **The models run on each person's own Claude subscription.** The hub only passes messages. It never calls the Anthropic API.
-- **Codex works the same way.** Codex sessions get their own bot, for example `@codex`. See [Codex sessions](#codex-sessions).
+- **Codex and OMP work the same way.** Their sessions get their own bots, for example `@codex` and `@omp`. See [Codex sessions](#codex-sessions) and [OMP sessions](#omp-sessions).
 
 > Not affiliated with Anthropic, OpenAI or Slack. This uses Claude Code's [channels](https://code.claude.com/docs/en/channels) feature, which is a research preview.
 
@@ -49,7 +49,17 @@ Codex sessions use the same hub, admin page and Slack tools. A channel can have 
 - **Slack messages look typed.** Codex shows them as if you had typed them, with a label saying who sent them and where. The label isn't a safeguard, so be careful who you put on the allow list.
 - **Quitting while a message waits.** If you quit before Codex has read a message, the Codex desktop app can pick it up and answer there, without the Slack tools. The session then stays open in the app until you close it there.
 
-If both bots have replied in the same thread, tag the one you want. An untagged reply goes to both.
+## OMP sessions
+
+OMP (oh-my-pi) sessions use the same hub, admin page and Slack tools too. These things differ:
+
+- **Its own bot and key**, as with Codex. See [Installing for OMP](docs/INSTALL.md#installing-for-omp).
+- **Starting it.** Use `omp-slack` instead of `omp`. It loads a small add-on for that session only, so your OMP config isn't changed. Subagents and one-off runs (`omp -p`) don't join Slack.
+- **Busy sessions.** A Slack message waits until the current job finishes or you interrupt it. If you close the session first, the bot says in Slack that the message wasn't read.
+- **Slack messages look typed**, with the same label as in Codex, so be careful who you put on the allow list.
+- **Tool names.** The tools start with `slack_`, for example `slack_reply`, and run without an approval prompt.
+
+If more than one bot has replied in the same thread, tag the one you want. An untagged reply goes to all of them.
 
 ## How sessions treat messages
 
@@ -84,11 +94,12 @@ Claude treats Slack messages as requests from other people, not as instructions 
 - **Offline sessions:** a session only receives messages while it's running. While it's closed, messages wait in the hub.
 - **File support needs a current install:** sessions running an older local install can still use text. See [Updating](docs/INSTALL.md#updating).
 - **Codex:** delivery uses the `codex queue` command. Tested on Codex 0.177.3 on macOS. Linux is untested.
+- **OMP:** tested on OMP 19.8.11 on macOS. Linux is untested.
 - **Not yet supported:** the Claude and Codex desktop apps, cloud sessions, and posting to another project's channel.
 
 ## Repository
 
 - **`worker/`:** the hub (Cloudflare Worker and Durable Object, TypeScript). Run `npm test` for its tests.
 - **`mcp/`:** the local MCP server and the `claudecode-slack` command-line tool (Node, TypeScript). Run `npm test` for its tests.
-- **`slack/`:** the templates for creating the Slack apps, `manifest.json` for Claude Code and `manifest-codex.json` for Codex.
+- **`slack/`:** the templates for creating the Slack apps, `manifest.json` for Claude Code, `manifest-codex.json` for Codex and `manifest-omp.json` for OMP.
 - **`docs/`:** the install and hosting guides.

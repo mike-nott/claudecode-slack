@@ -1,0 +1,45 @@
+{
+  "_comment": "For OMP sessions. Replace HUB_URL with your hub's address and SLUG with the app slug you will enter on the admin page.",
+  "display_information": {
+    "name": "omp",
+    "description": "Talk to live OMP sessions from Slack."
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "omp",
+      "always_online": true
+    }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "app_mentions:read",
+        "channels:history",
+        "channels:read",
+        "groups:history",
+        "groups:read",
+        "chat:write",
+        "chat:write.customize",
+        "files:read",
+        "files:write",
+        "reactions:read",
+        "reactions:write",
+        "users:read"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "HUB_URL/slack/SLUG",
+      "bot_events": [
+        "app_mention",
+        "message.channels",
+        "message.groups",
+        "reaction_added"
+      ]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

@@ -93,6 +93,26 @@ Do this if you use Codex as well as, or instead of, Claude Code. You need Codex 
 
 Add `--agent codex` to the `status` and `uninstall` commands too.
 
+## Installing for OMP
+
+Do this if you use OMP (oh-my-pi). You need OMP 19.8 or later, and a hub key that belongs to an OMP bot. Build the code as in step 1 above, then:
+
+1. Run the installer. It asks for the key without showing it, and saves it to `~/.config/claudecode-slack/omp.json`.
+
+   ```sh
+   node ~/claudecode-slack/mcp/dist/cli.js install --agent omp --hub https://hub.example.com
+   ```
+
+2. Add the line it prints to your shell profile, and open a new terminal. It looks like this:
+
+   ```sh
+   alias omp-slack='omp -e "$HOME/claudecode-slack/mcp/dist/omp-extension.js"'
+   ```
+
+3. Start a session with `omp-slack` or `omp-slack --resume`. It shows on the admin page straight away.
+
+Add `--agent omp` to the `status` and `uninstall` commands too.
+
 ## Checking it works
 
 From a terminal:

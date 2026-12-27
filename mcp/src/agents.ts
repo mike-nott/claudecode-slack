@@ -2,9 +2,9 @@
 import { watchFile } from "node:fs";
 import type { ChannelEvent } from "./protocol.js";
 import { channelsEnabled, findClaudePid, findProcess, hookFile, processArgs, readHookRecord } from "./identity.js";
-import { codexMessage, currentCodexSession, onHold, openSessionFiles, queueToCodex, sleep } from "./codex.js";
+import { typedMessage, currentCodexSession, onHold, openSessionFiles, queueToCodex, sleep } from "./codex.js";
 
-export type AgentName = "claude" | "codex";
+export type AgentName = "claude" | "codex" | "omp";
 
 /** Called with the session's id, and the id it replaces when the conversation was started afresh. */
 export type OnSession = (id: string, previous?: string) => void;
@@ -106,10 +106,37 @@ export function codexAgent(log: Log): Agent {
       // Look again first: the user may have just switched conversation.
       refresh();
       const held = onHold(path);
-      await queueToCodex(current, codexMessage(event));
+      await queueToCodex(current, typedMessage(event));
       if (!held) return;
       await sleep(5000);
       if (onHold(path)) return "Codex was interrupted, so this message is on hold. It will be read once something is typed in its terminal.";
     },
+  };
+}
+
+/** The link to the OMP add-on (omp-extension.ts), which runs inside the session. */
+export interface OmpLink {
+  send(text: string): Promise<void>;
+  onSession(handler: (s: { id: string; previous?: string }) => void): void;
+}
+
+export function ompAgent(link: OmpLink, log: Log): Agent {
+  return {
+    name: "omp",
+    pid: process.ppid,
+    // Only the add-on starts it this way, and only for a session that joins Slack.
+    enabled: true,
+    startHint: "omp-slack",
+    instructions: "",
+    follow(onSession) {
+      let current = "";
+      link.onSession(({ id, previous }) => {
+        if (!id || id === current) return;
+        log("omp session", { from: current, to: id, previous });
+        current = id;
+        onSession(id, previous);
+      });
+    },
+    deliver: (event) => link.send(typedMessage(event, "Answer with the slack_reply tool.")),
   };
 }

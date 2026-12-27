@@ -4,7 +4,7 @@
  *   install --hub <url> --key <key> [--yes]   set up this machine
  *   uninstall [--yes]                         remove the MCP and hook (keeps config)
  *   status                                    show config and check the hub answers
- *   Add --agent codex to any of these for Codex instead of Claude Code.
+ *   Add --agent codex or --agent omp to any of these for Codex or OMP instead of Claude Code.
  *   hook                                      SessionStart hook (called by Claude Code)
  */
 import { execFileSync } from "node:child_process";
@@ -33,12 +33,13 @@ const flag = (name: string) => {
 };
 const yes = argv.includes("--yes");
 const wanted = flag("agent") ?? "claude";
-if (wanted !== "claude" && wanted !== "codex") {
-  console.error(`Unknown agent "${wanted}". Use claude or codex.`);
+if (wanted !== "claude" && wanted !== "codex" && wanted !== "omp") {
+  console.error(`Unknown agent "${wanted}". Use claude, codex or omp.`);
   process.exit(1);
 }
 const agent: AgentName = wanted;
 const profilePath = join(process.env.CODEX_HOME || join(homedir(), ".codex"), `${MCP_NAME}.config.toml`);
+const OMP_ALIAS = `alias omp-slack='omp -e "${resolve(here, "omp-extension.js")}"'`;
 const CODEX_ALIAS = `alias codex-slack='codex --no-daemon --profile ${MCP_NAME}'`;
 
 async function confirm(question: string): Promise<boolean> {
@@ -84,7 +85,7 @@ async function install() {
   const hub_url = flag("hub") ?? saved?.hub_url ?? loadConfig()?.hub_url;
   const key = flag("key") ?? saved?.key ?? (hub_url ? await askKey() : undefined);
   if (!hub_url || !key) {
-    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_... [--agent codex]");
+    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_... [--agent codex|omp]");
     process.exit(1);
   }
   if (!key.startsWith("ccs_")) {
@@ -95,6 +96,11 @@ async function install() {
   console.log(`1. Save hub address and key to ${configPath(agent)} (readable only by you).`);
   if (await confirm("   Go ahead?")) saveConfig({ hub_url: hub_url.replace(/\/$/, ""), key }, agent);
   if (agent === "codex") return installCodex();
+  if (agent === "omp") {
+    console.log(`2. Add this line to your shell profile (e.g. ~/.zshrc). Your OMP config isn't changed, and plain "omp" stays off Slack:\n\n   ${OMP_ALIAS}\n`);
+    console.log("Then open a new terminal and run `omp-slack` or `omp-slack --resume`. It will appear on the hub's admin page.");
+    return;
+  }
 
   if (mcpInstalled()) {
     console.log(`2. MCP server "${MCP_NAME}" is already registered. Leaving it.`);
@@ -142,6 +148,10 @@ async function uninstallCodex() {
 
 async function uninstall() {
   if (agent === "codex") return uninstallCodex();
+  if (agent === "omp") {
+    console.log(`Remove the alias from your shell profile by hand:\n   ${OMP_ALIAS}\nConfig kept at ${configPath(agent)}.`);
+    return;
+  }
   if (mcpInstalled() && (await confirm(`Remove the "${MCP_NAME}" MCP server?`))) {
     execFileSync("claude", ["mcp", "remove", "--scope", "user", MCP_NAME], { stdio: "inherit" });
   }
@@ -160,7 +170,7 @@ async function status() {
   console.log(`config: ${cfg ? `${configPath(agent)} (hub ${cfg.hub_url}, key …${cfg.key.slice(-4)})` : "missing"}`);
   if (agent === "codex") {
     console.log(`profile: ${existsSync(profilePath) ? profilePath : "missing"}`);
-  } else {
+  } else if (agent === "claude") {
     console.log(`mcp:    ${mcpInstalled() ? "registered" : "not registered"}`);
     console.log(`hook:   ${hookInstalled(readSettings()) ? "installed" : "missing"}`);
   }
@@ -192,7 +202,7 @@ async function hook() {
 const commands: Record<string, () => Promise<void>> = { install, uninstall, status, hook };
 const cmd = commands[argv[0] ?? ""];
 if (!cmd) {
-  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--agent codex] [--yes]");
+  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--agent codex|omp] [--yes]");
   process.exit(argv[0] ? 1 : 0);
 }
 await cmd();

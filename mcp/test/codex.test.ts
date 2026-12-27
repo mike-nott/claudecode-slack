@@ -2,22 +2,22 @@ import { appendFileSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { codexMessage, currentCodexSession, inOrder, onHold, queueToCodex, readSessionFile } from "../src/codex";
+import { typedMessage, currentCodexSession, inOrder, onHold, queueToCodex, readSessionFile } from "../src/codex";
 import { codexProfile, isOurProfile } from "../src/codex-profile";
 
 const event = (content: string, meta: Record<string, string> = {}) => ({ content, meta: { chat_id: "C1", channel_name: "project-a", user: "alex", sender: "human", ...meta } });
 
 describe("messages for Codex", () => {
   it("say who sent them, where, and that they weren't typed", () => {
-    const text = codexMessage(event("hello", { thread_ts: "40.0" }));
+    const text = typedMessage(event("hello", { thread_ts: "40.0" }));
     expect(text).toMatch(/^\[Slack message from alex \(person\) in #project-a, chat_id C1, thread_ts 40\.0\. .*not typed in this terminal\.\]\n\nhello$/);
-    expect(codexMessage(event("x", { sender: "bot" }))).toContain("alex (bot)");
-    expect(codexMessage(event("x", { kind: "reaction" }))).toMatch(/^\[Slack reaction /);
-    expect(codexMessage(event("x"))).not.toContain("thread_ts");
+    expect(typedMessage(event("x", { sender: "bot" }))).toContain("alex (bot)");
+    expect(typedMessage(event("x", { kind: "reaction" }))).toMatch(/^\[Slack reaction /);
+    expect(typedMessage(event("x"))).not.toContain("thread_ts");
   });
 
   it("can't be read as a slash command", () => {
-    expect(codexMessage(event("/quit")).startsWith("[")).toBe(true);
+    expect(typedMessage(event("/quit")).startsWith("[")).toBe(true);
   });
 
   it("pass through unchanged as a single argument", async () => {

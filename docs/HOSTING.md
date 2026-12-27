@@ -102,16 +102,16 @@ Each person gets their own Slack app, so tagging `@claudecode-sam` only ever rea
 
 Only the people allowed by Access can open the admin page. So unless you add your colleague to the Access policy, you link their sessions to channels for them.
 
-## Adding a bot for Codex
+## Adding a bot for Codex or OMP
 
-Codex sessions need their own Slack app, so tagging `@codex` never reaches a Claude Code session.
+Codex and OMP sessions each need their own Slack app, so tagging `@codex` never reaches a Claude Code session. The steps below are for Codex. For OMP, use [`slack/manifest-omp.json`](../slack/manifest-omp.json) and the slug `omp`.
 
 1. **Create the app** from [`slack/manifest-codex.json`](../slack/manifest-codex.json), with the request URL `https://hub.example.com/slack/codex`.
 2. **Add it to the hub** on the admin page with the slug `codex`.
-3. **Create a key** with that app selected, and fill in the app's allow list. Codex treats Slack messages as if its user had typed them, so start with only that person.
+3. **Create a key** with that app selected, and fill in the app's allow list. Codex and OMP treat Slack messages as if their user had typed them, so start with only that person.
 4. **Invite the bot** to the channels where you want it.
 
-Then follow [Installing for Codex](INSTALL.md#installing-for-codex).
+Then follow [Installing for Codex](INSTALL.md#installing-for-codex) or [Installing for OMP](INSTALL.md#installing-for-omp).
 
 ## Adding file permissions to an existing app
 
