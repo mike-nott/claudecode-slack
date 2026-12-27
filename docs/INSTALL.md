@@ -1,12 +1,12 @@
 # Installing on your machine
 
-This guide connects your Claude Code sessions to a hub that someone already runs. If you're setting up the hub itself, start with [HOSTING.md](HOSTING.md).
+This guide connects your sessions to a hub that someone already runs. It covers Claude Code first, then [Codex](#installing-for-codex), [OMP](#installing-for-omp) and [Antigravity](#installing-for-antigravity). If you're setting up the hub itself, start with [HOSTING.md](HOSTING.md).
 
 ## Before you start
 
 You need these on each machine:
 
-- **Claude Code:** a recent release, used in the terminal. Tested on 2.1.339.
+- **Claude Code, or one of the other agents:** used in the terminal. Claude Code is tested on 2.1.339.
 - **Node.js 22 or later:** check with `node --version`. Tested on Node 26.
 - **git**
 - **Operating system:** macOS or Linux.
@@ -173,7 +173,7 @@ This removes the MCP server and the hook. It keeps your config file. Remove the 
 
 ## Troubleshooting
 
-- **The session says it was started without Slack channels.** You started it with plain `claude`. Quit, and start it again with `claude-slack`.
+- **The session says it was started without Slack channels.** You started it with the plain command, for example `claude`. Quit, and start it again with `claude-slack`, `codex-slack`, `omp-slack` or `agy-slack`.
 - **The session doesn't show on the admin page.** Run the `status` command above. Each session writes a log to `~/.cache/claudecode-slack/mcp-<pid>.log`, which shows whether it reached the hub and whether the key was accepted.
 - **A message didn't arrive.** Check four things:
   - The message must tag your bot, unless it's a reply in a thread your session has already answered in.
