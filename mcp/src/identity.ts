@@ -1,4 +1,4 @@
-/** Works out which Claude Code process and session this MCP belongs to. */
+/** Works out which agent process and session this MCP belongs to. */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,7 +11,10 @@ export function ensureCacheDir() {
 }
 
 /** Walk up parent processes to the `claude` executable. */
-export function findClaudePid(start = process.ppid): number | null {
+export const findClaudePid = (start = process.ppid) => findProcess("claude", start);
+
+/** Walk up parent processes to the one running this command. */
+export function findProcess(command: string, start = process.ppid): number | null {
   let pid = start;
   for (let i = 0; i < 12 && pid > 1; i++) {
     let out: string;
@@ -22,7 +25,7 @@ export function findClaudePid(start = process.ppid): number | null {
     }
     const m = out.match(/^(\d+)\s+(.*)$/);
     if (!m) return null;
-    if (/(^|\/)claude$/.test(m[2].trim())) return pid;
+    if (basename(m[2].trim()) === command) return pid;
     pid = Number(m[1]);
   }
   return null;

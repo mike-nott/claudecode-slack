@@ -102,6 +102,17 @@ Each person gets their own Slack app, so tagging `@claudecode-sam` only ever rea
 
 Only the people allowed by Access can open the admin page. So unless you add your colleague to the Access policy, you link their sessions to channels for them.
 
+## Adding a bot for Codex
+
+Codex sessions need their own Slack app, so tagging `@codex` never reaches a Claude Code session.
+
+1. **Create the app** from [`slack/manifest-codex.json`](../slack/manifest-codex.json), with the request URL `https://hub.example.com/slack/codex`.
+2. **Add it to the hub** on the admin page with the slug `codex`.
+3. **Create a key** with that app selected, and fill in the app's allow list. Codex treats Slack messages as if its user had typed them, so start with only that person.
+4. **Invite the bot** to the channels where you want it.
+
+Then follow [Installing for Codex](INSTALL.md#installing-for-codex).
+
 ## Adding file permissions to an existing app
 
 Apps made before file support need two more permissions. Text messages keep working without them.

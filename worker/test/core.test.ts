@@ -96,7 +96,7 @@ describe("routing Slack messages", () => {
   it("tells a human when no session is bound to the channel", async () => {
     const { core, slack } = await setup();
     expect(await core.handleEvent("claudecode", envelope({ channel: "C9" }))).toBe("unbound");
-    expect(slack.named("chat.postMessage")[0].args.text).toMatch(/No ClaudeCode session/);
+    expect(slack.named("chat.postMessage")[0].args.text).toMatch(/No claudecode session/);
   });
 
   it("ignores edits and other subtypes", async () => {

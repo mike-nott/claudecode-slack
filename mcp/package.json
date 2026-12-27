@@ -1,6 +1,6 @@
 {
   "name": "claudecode-slack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local channel server that connects a Claude Code session to Slack through a claudecode-slack hub",
   "type": "module",
   "bin": { "claudecode-slack": "dist/cli.js" },

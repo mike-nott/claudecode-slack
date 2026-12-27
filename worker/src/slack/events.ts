@@ -59,3 +59,19 @@ export function addressedToSomeoneElse(text: string | undefined, botUserId: stri
   const m = mentions(text);
   return m.length > 0 && !m.includes(botUserId);
 }
+
+/**
+ * Turns @name into a real Slack tag, so one agent can reach another. Names in code, links, email
+ * addresses and package names (@name/thing) are left as text.
+ */
+export function tagBots(text: string, bots: Array<{ names: string[]; user_id: string }>): string {
+  const ids = new Map<string, string>();
+  for (const b of bots) for (const n of b.names) if (n && b.user_id) ids.set(n.toLowerCase(), b.user_id);
+  if (!ids.size) return text;
+  const names = [...ids.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const tag = new RegExp(`(?<![\\w@/.-])@(${names.join("|")})(?![\\w/-]|\\.\\w)`, "gi");
+  return text
+    .split(/(```[\s\S]*?```|`[^`\n]*`|<[^>\n]*>)/)
+    .map((part, i) => (i % 2 ? part : part.replace(tag, (_, n: string) => `<@${ids.get(n.toLowerCase())}>`)))
+    .join("");
+}

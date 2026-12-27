@@ -14,6 +14,8 @@ export interface SessionInfo {
   git_remote?: string;
   label: string;
   claude_pid?: number;
+  /** Which coding agent this is, for example "codex". Left out by clients before 0.3, which are Claude Code. */
+  agent?: string;
   client_version: string;
 }
 

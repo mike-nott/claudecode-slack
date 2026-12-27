@@ -1,33 +1,24 @@
 #!/usr/bin/env node
 /**
- * claudecode-slack channel server. Claude Code starts one per session. It connects to the
- * hub, pushes Slack messages into the session as channel events, and gives Claude tools
+ * claudecode-slack server. Claude Code, or Codex with --agent codex, starts one per session.
+ * It connects to the hub, passes Slack messages into the session, and gives the agent tools
  * to reply and read Slack context.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { appendFileSync, watchFile } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.js";
 import { HubClient } from "./hub-client.js";
 import { checkFiles, getFile, uploadFile } from "./files.js";
 import { PROTOCOL_VERSION, type ChannelEvent, type ClientMessage, type UploadTicket } from "./protocol.js";
-import {
-  cacheDir,
-  ensureCacheDir,
-  findClaudePid,
-  processArgs,
-  channelsEnabled,
-  readHookRecord,
-  hookFile,
-  cleanStaleHookFiles,
-  gitRemote,
-  sessionLabel,
-} from "./identity.js";
+import { claudeAgent, codexAgent, type Agent } from "./agents.js";
+import { inOrder } from "./codex.js";
+import { cacheDir, ensureCacheDir, cleanStaleHookFiles, gitRemote, sessionLabel } from "./identity.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 ensureCacheDir();
 const logFile = join(cacheDir, `mcp-${process.pid}.log`);
@@ -40,17 +31,18 @@ const log = (...a: unknown[]) => {
 };
 
 cleanStaleHookFiles();
-const config = loadConfig();
-const claudePid = findClaudePid();
-const enabled = process.env.CLAUDECODE_SLACK_FORCE === "1" || (claudePid !== null && channelsEnabled(processArgs(claudePid)));
+const agent: Agent = process.argv.includes("codex")
+  ? codexAgent(log)
+  : claudeAgent((m) => mcp.notification({ method: "notifications/claude/channel", params: { content: m.content, meta: m.meta } }), log);
+const config = loadConfig(agent.name);
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
-let sessionId = process.env.CLAUDE_CODE_SESSION_ID || (claudePid ? readHookRecord(claudePid)?.session_id : undefined) || "";
+let sessionId = "";
 let previousSessionId: string | undefined;
 let bindings: Array<{ chat_id: string; channel_name: string }> = [];
 let person = "";
 
-log("start", { pid: process.pid, claudePid, enabled, sessionId, cwd, configured: Boolean(config) });
+log("start", { pid: process.pid, agent: agent.name, agentPid: agent.pid, enabled: agent.enabled, cwd, configured: Boolean(config) });
 
 const hello = (): ClientMessage => ({
   type: "hello",
@@ -61,21 +53,14 @@ const hello = (): ClientMessage => ({
   cwd,
   git_remote: gitRemote(cwd),
   label: sessionLabel(cwd),
-  claude_pid: claudePid ?? undefined,
+  claude_pid: agent.pid ?? undefined,
+  agent: agent.name,
   client_version: VERSION,
 });
 
-// Keep this minimal: the rules for answering come from the hub with each message,
-// so they can change with a hub deploy and never conflict with what is written here.
-const instructions = [
-  'Slack messages arrive as <channel source="slack" chat_id="..." user="..." sender="human|bot">, with thread_ts="..." when the message is inside a thread.',
-  "Each one ends with the hub's rules for answering it. Follow those rules.",
-  "Answer with the reply tool, which can also attach images and other files. Use read_thread and read_channel for earlier messages, and get_file to open a file someone attached.",
-].join(" ");
-
-const mcp = new Server(
+const mcp: Server = new Server(
   { name: "claudecode-slack", version: VERSION },
-  { capabilities: { experimental: { "claude/channel": {} }, tools: {} }, instructions },
+  { capabilities: { ...(agent.name === "claude" ? { experimental: { "claude/channel": {} } } : {}), tools: {} }, instructions: agent.instructions },
 );
 
 const hub = config
@@ -87,15 +72,29 @@ hub?.on("welcome", (m: { person: string; bindings: typeof bindings }) => {
   bindings = m.bindings;
   log("welcome", m);
 });
-hub?.on("message", async (m: ChannelEvent) => {
-  log("message in", { chat_id: m.meta.chat_id, ts: m.meta.ts, user: m.meta.user });
-  await mcp.notification({ method: "notifications/claude/channel", params: { content: m.content, meta: m.meta } });
-});
+const oneAtATime = inOrder();
+hub?.on("message", (m: ChannelEvent) =>
+  oneAtATime(async () => {
+    log("message in", { chat_id: m.meta.chat_id, ts: m.meta.ts, user: m.meta.user });
+    // Answers where the message was, so it isn't left waiting without anyone knowing.
+    const tell = (text: string) =>
+      hub.request({ type: "reply", chat_id: m.meta.chat_id, text, thread_ts: m.meta.thread_ts }).catch((x) => log("could not say so in Slack", String(x)));
+    try {
+      const note = await agent.deliver(m);
+      if (note) await tell(note);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      log("delivery failed", why);
+      await tell(`This message didn't reach the session: ${why}`);
+    }
+  }),
+);
 hub?.on("error", (m: { error: string }) => log("hub error", m.error));
 
 const notReady = (): string | null => {
-  if (!config) return "Slack is not set up on this machine. Run: claudecode-slack install";
-  if (!enabled) return "This session was started without Slack channels. Restart it with: claude --dangerously-load-development-channels server:slack";
+  if (!config) return `Slack is not set up on this machine. Run: claudecode-slack install${agent.name === "claude" ? "" : ` --agent ${agent.name}`}`;
+  if (!agent.enabled) return `This session was started without Slack. Restart it with: ${agent.startHint}`;
+  if (!sessionId) return "This session has no id yet. Try again in a moment.";
   if (!hub?.connected) return "Not connected to the Slack hub right now (it reconnects automatically).";
   return null;
 };
@@ -198,27 +197,13 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
 await mcp.connect(new StdioServerTransport());
 log("mcp connected");
 
-if (hub && enabled) {
-  // Wait briefly for a session id if neither the env var nor the hook file had one yet.
-  for (let i = 0; !sessionId && claudePid && i < 20; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    sessionId = readHookRecord(claudePid)?.session_id ?? "";
-  }
-  if (!sessionId) log("no session id; not connecting");
-  else hub.start();
-
-  // /clear starts a new session id in the same terminal: follow it.
-  if (claudePid) {
-    watchFile(hookFile(claudePid), { interval: 1000 }, () => {
-      const rec = readHookRecord(claudePid);
-      if (!rec?.session_id || rec.session_id === sessionId) return;
-      log("session id changed", { from: sessionId, to: rec.session_id, source: rec.source });
-      previousSessionId = sessionId || undefined;
-      sessionId = rec.session_id;
-      if (hub.connected) hub.sendHello();
-      else hub.start();
-    });
-  }
+if (hub && agent.enabled) {
+  agent.follow((id, previous) => {
+    sessionId = id;
+    previousSessionId = previous;
+    if (hub.connected) hub.sendHello();
+    else hub.start();
+  });
 }
 
 const shutdown = () => {

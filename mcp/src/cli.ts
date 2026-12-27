@@ -4,16 +4,19 @@
  *   install --hub <url> --key <key> [--yes]   set up this machine
  *   uninstall [--yes]                         remove the MCP and hook (keeps config)
  *   status                                    show config and check the hub answers
+ *   Add --agent codex to any of these for Codex instead of Claude Code.
  *   hook                                      SessionStart hook (called by Claude Code)
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, copyFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
+import type { AgentName } from "./agents.js";
 import { loadConfig, saveConfig, configPath } from "./config.js";
 import { findClaudePid, writeHookRecord } from "./identity.js";
+import { codexProfile, isOurProfile } from "./codex-profile.js";
 
 const MCP_NAME = "slack";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +32,14 @@ const flag = (name: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const yes = argv.includes("--yes");
+const wanted = flag("agent") ?? "claude";
+if (wanted !== "claude" && wanted !== "codex") {
+  console.error(`Unknown agent "${wanted}". Use claude or codex.`);
+  process.exit(1);
+}
+const agent: AgentName = wanted;
+const profilePath = join(process.env.CODEX_HOME || join(homedir(), ".codex"), `${MCP_NAME}.config.toml`);
+const CODEX_ALIAS = `alias codex-slack='codex --no-daemon --profile ${MCP_NAME}'`;
 
 async function confirm(question: string): Promise<boolean> {
   if (yes) return true;
@@ -55,16 +66,35 @@ function mcpInstalled(): boolean {
   }
 }
 
+/** Asks for a key without showing it, so it stays out of the shell history. */
+async function askKey(): Promise<string | undefined> {
+  if (!process.stdin.isTTY) return undefined;
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  process.stdout.write("Paste your hub key (it won't be shown), then press Enter: ");
+  (rl as any)._writeToOutput = () => {};
+  const key = (await rl.question("")).trim();
+  rl.close();
+  process.stdout.write("\n");
+  return key || undefined;
+}
+
 async function install() {
-  const hub_url = flag("hub") ?? loadConfig()?.hub_url;
-  const key = flag("key") ?? loadConfig()?.key;
+  const saved = loadConfig(agent);
+  // Every agent on this machine uses the same hub, but each has its own key.
+  const hub_url = flag("hub") ?? saved?.hub_url ?? loadConfig()?.hub_url;
+  const key = flag("key") ?? saved?.key ?? (hub_url ? await askKey() : undefined);
   if (!hub_url || !key) {
-    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_...");
+    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_... [--agent codex]");
+    process.exit(1);
+  }
+  if (!key.startsWith("ccs_")) {
+    console.error("That isn't a hub key. Hub keys start with ccs_.");
     process.exit(1);
   }
 
-  console.log(`1. Save hub address and key to ${configPath()} (readable only by you).`);
-  if (await confirm("   Go ahead?")) saveConfig({ hub_url: hub_url.replace(/\/$/, ""), key });
+  console.log(`1. Save hub address and key to ${configPath(agent)} (readable only by you).`);
+  if (await confirm("   Go ahead?")) saveConfig({ hub_url: hub_url.replace(/\/$/, ""), key }, agent);
+  if (agent === "codex") return installCodex();
 
   if (mcpInstalled()) {
     console.log(`2. MCP server "${MCP_NAME}" is already registered. Leaving it.`);
@@ -93,7 +123,25 @@ async function install() {
   console.log("Then open a new terminal and run `claude-slack` or `claude-slack --resume`. It will appear on the hub's admin page.");
 }
 
+async function installCodex() {
+  console.log(`2. Write a Codex profile to ${profilePath}. It adds the Slack tools, and lets them run without asking each time.\n   Your main Codex config isn't changed, and plain "codex" stays off Slack.`);
+  const current = existsSync(profilePath) ? readFileSync(profilePath, "utf8") : undefined;
+  if (current !== undefined && !isOurProfile(current)) {
+    console.error(`   You already have a Codex profile called "${MCP_NAME}", so nothing was changed. Rename it and run this again.`);
+    process.exit(1);
+  }
+  if (await confirm("   Go ahead?")) writeFileSync(profilePath, codexProfile(MCP_NAME, serverJs), { mode: 0o600 });
+  console.log(`3. Add this line to your shell profile (e.g. ~/.zshrc):\n\n   ${CODEX_ALIAS}\n`);
+  console.log("Then open a new terminal and run `codex-slack` or `codex-slack resume`. A new session appears on the hub's admin page after its first message.");
+}
+
+async function uninstallCodex() {
+  if (existsSync(profilePath) && isOurProfile(readFileSync(profilePath, "utf8")) && (await confirm(`Remove the Codex profile ${profilePath}?`))) unlinkSync(profilePath);
+  console.log(`Remove the alias from your shell profile by hand:\n   ${CODEX_ALIAS}\nConfig kept at ${configPath(agent)}.`);
+}
+
 async function uninstall() {
+  if (agent === "codex") return uninstallCodex();
   if (mcpInstalled() && (await confirm(`Remove the "${MCP_NAME}" MCP server?`))) {
     execFileSync("claude", ["mcp", "remove", "--scope", "user", MCP_NAME], { stdio: "inherit" });
   }
@@ -108,10 +156,14 @@ async function uninstall() {
 }
 
 async function status() {
-  const cfg = loadConfig();
-  console.log(`config: ${cfg ? `${configPath()} (hub ${cfg.hub_url}, key …${cfg.key.slice(-4)})` : "missing"}`);
-  console.log(`mcp:    ${mcpInstalled() ? "registered" : "not registered"}`);
-  console.log(`hook:   ${hookInstalled(readSettings()) ? "installed" : "missing"}`);
+  const cfg = loadConfig(agent);
+  console.log(`config: ${cfg ? `${configPath(agent)} (hub ${cfg.hub_url}, key …${cfg.key.slice(-4)})` : "missing"}`);
+  if (agent === "codex") {
+    console.log(`profile: ${existsSync(profilePath) ? profilePath : "missing"}`);
+  } else {
+    console.log(`mcp:    ${mcpInstalled() ? "registered" : "not registered"}`);
+    console.log(`hook:   ${hookInstalled(readSettings()) ? "installed" : "missing"}`);
+  }
   if (cfg) {
     try {
       // /ws answers 426 (upgrade required) to a plain request, without needing the admin login.
@@ -140,7 +192,7 @@ async function hook() {
 const commands: Record<string, () => Promise<void>> = { install, uninstall, status, hook };
 const cmd = commands[argv[0] ?? ""];
 if (!cmd) {
-  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--yes]");
+  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--agent codex] [--yes]");
   process.exit(argv[0] ? 1 : 0);
 }
 await cmd();

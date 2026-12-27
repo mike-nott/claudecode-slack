@@ -4,7 +4,7 @@
  */
 import type { ClientMessage, ServerMessage, SessionInfo, ChannelEvent } from "./protocol";
 import type { SlackApi, SlackResponse } from "./slack/client";
-import { type SlackEnvelope, type SlackEvent, type SlackFile, isRoutableMessage, mentions, addressedToSomeoneElse, describeFiles } from "./slack/events";
+import { type SlackEnvelope, type SlackEvent, type SlackFile, isRoutableMessage, mentions, addressedToSomeoneElse, describeFiles, tagBots } from "./slack/events";
 import { fileChannels, slackFileUrl } from "./slack/files";
 import { toMrkdwn, chunkMrkdwn } from "./slack/format";
 import { withRules, clientHasFiles } from "./rules";
@@ -112,6 +112,10 @@ export class HubCore {
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) this.sql.exec(stmt);
+    // Added after the first release. Sessions from before then are all Claude Code.
+    if (!this.row(`SELECT 1 AS ok FROM pragma_table_info('sessions') WHERE name = 'agent'`)) {
+      this.sql.exec(`ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude'`);
+    }
   }
 
   private rows<T = any>(q: string, ...b: unknown[]): T[] {
@@ -135,7 +139,7 @@ export class HubCore {
          team_name=excluded.team_name, bot_user_id=excluded.bot_user_id, bot_id=excluded.bot_id,
          token_enc=excluded.token_enc, secret_enc=excluded.secret_enc`,
       input.slug,
-      input.display_name || "claudecode",
+      input.display_name || input.slug,
       bot.bot?.app_id ?? "",
       auth.team_id ?? "",
       auth.team ?? "",
@@ -253,7 +257,7 @@ export class HubCore {
     return {
       apps: this.rows(`SELECT slug, display_name, app_id, team_id, team_name, bot_user_id, bot_id, created_at FROM apps`),
       people: this.rows(`SELECT id, name, app_slug, key_hint, created_at, revoked_at FROM people ORDER BY created_at`),
-      sessions: this.rows(`SELECT s.*, p.name AS person FROM sessions s LEFT JOIN people p ON p.id = s.person_id ORDER BY last_seen DESC`).map(
+      sessions: this.rows(`SELECT s.*, p.name AS person, p.app_slug FROM sessions s LEFT JOIN people p ON p.id = s.person_id ORDER BY last_seen DESC`).map(
         (s) => ({ ...s, live: live.has(s.session_id) }),
       ),
       bindings: this.rows(`SELECT * FROM bindings`),
@@ -338,10 +342,10 @@ export class HubCore {
       return;
     }
     this.sql.exec(
-      `INSERT INTO sessions (session_id, person_id, host, cwd, git_remote, label, claude_pid, client_version, first_seen, last_seen)
-       VALUES (?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO sessions (session_id, person_id, host, cwd, git_remote, label, claude_pid, client_version, agent, first_seen, last_seen)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(session_id) DO UPDATE SET host=excluded.host, cwd=excluded.cwd, git_remote=excluded.git_remote,
-         label=excluded.label, claude_pid=excluded.claude_pid, client_version=excluded.client_version, last_seen=excluded.last_seen`,
+         label=excluded.label, claude_pid=excluded.claude_pid, client_version=excluded.client_version, agent=excluded.agent, last_seen=excluded.last_seen`,
       info.session_id,
       conn.person_id,
       info.host,
@@ -350,6 +354,7 @@ export class HubCore {
       info.label,
       info.claude_pid ?? null,
       info.client_version,
+      info.agent ?? "claude",
       now,
       now,
     );
@@ -405,7 +410,7 @@ export class HubCore {
       if (msg.type === "reply") {
         const session = this.row(`SELECT label FROM sessions WHERE session_id = ?`, conn.session_id);
         const files = msg.files ?? [];
-        const chunks = msg.text?.trim() ? chunkMrkdwn(toMrkdwn(msg.text)) : [];
+        const chunks = msg.text?.trim() ? chunkMrkdwn(this.tagOtherBots(app, toMrkdwn(msg.text))) : [];
         if (!chunks.length && !files.length) return result({ ok: false, error: "nothing to post: give text, files or both" });
         // Short text goes on the same message as the files; longer text is posted before them.
         const comment = files.length && chunks.length === 1 ? chunks.pop() : undefined;
@@ -465,6 +470,12 @@ export class HubCore {
     } catch (e) {
       return result({ ok: false, error: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /** The hub's other bots in the same workspace can be tagged by name. */
+  private tagOtherBots(app: App, text: string): string {
+    const others = this.rows(`SELECT slug, display_name, bot_user_id FROM apps WHERE slug != ? AND team_id = ?`, app.slug, app.team_id);
+    return tagBots(text, others.map((o) => ({ names: [o.slug, o.display_name], user_id: o.bot_user_id })));
   }
 
   /** Slack posts uploaded files a moment later; find that message so untagged replies in its thread arrive. */
@@ -541,6 +552,9 @@ export class HubCore {
 
     if (e.bot_id === app.bot_id || e.user === app.bot_user_id) return "own";
 
+    // Slack can leave bot_id out of a bot's file posts. Without it, the hub's own bots would look like people.
+    if (!e.bot_id && e.user) e.bot_id = this.row(`SELECT bot_id FROM apps WHERE bot_user_id = ?`, e.user)?.bot_id;
+
     const isBot = Boolean(e.bot_id);
     const senderId = isBot ? e.bot_id! : e.user!;
     const allowed = this.row(`SELECT 1 AS ok FROM allow WHERE app_slug = ? AND kind = ? AND slack_id = ?`, appSlug, isBot ? "bot" : "user", senderId);
@@ -564,7 +578,7 @@ export class HubCore {
         await this.slack.call(app.token, "chat.postMessage", {
           channel: e.channel,
           thread_ts: e.thread_ts,
-          text: "No ClaudeCode session is connected to this channel.",
+          text: `No ${app.display_name} session is connected to this channel.`,
         });
       }
       return "unbound";
@@ -621,6 +635,9 @@ export class HubCore {
     this.sql.exec(`INSERT INTO seen (key, at) VALUES (?, ?)`, key, now);
 
     if (e.user === app.bot_user_id) return "own";
+    // The hub's 👀 and ⏳ on a message between two of its bots only say it was delivered.
+    const receipt = e.reaction === REACT_DELIVERED || e.reaction === REACT_QUEUED;
+    if (receipt && this.row(`SELECT 1 AS ok FROM apps WHERE bot_user_id = ?`, e.user)) return "ignored";
     if (e.item_user !== app.bot_user_id) return "not_addressed";
 
     // People are allowed by user id; bots by bot id, which a reaction doesn't carry.

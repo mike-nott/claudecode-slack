@@ -72,6 +72,27 @@ Your session now shows on the hub's admin page, named after its project folder. 
 
 Then tag your bot in the channel, and the message arrives in your session.
 
+## Installing for Codex
+
+Do this if you use Codex as well as, or instead of, Claude Code. You need Codex 0.177 or later, and a second hub key that belongs to a Codex bot. Build the code as in step 1 above, then:
+
+1. Run the installer. It asks for the key without showing it, and asks before each change.
+
+   ```sh
+   node ~/claudecode-slack/mcp/dist/cli.js install --agent codex --hub https://hub.example.com
+   ```
+
+   It saves the key to `~/.config/claudecode-slack/codex.json`, and writes a Codex profile to `~/.codex/slack.config.toml`. The profile adds the Slack tools and lets them run without asking each time. Your main Codex config isn't changed.
+2. Add this line to your shell profile, and open a new terminal:
+
+   ```sh
+   alias codex-slack='codex --no-daemon --profile slack'
+   ```
+
+3. Start a session with `codex-slack` or `codex-slack resume`. A new session shows on the admin page after its first message.
+
+Add `--agent codex` to the `status` and `uninstall` commands too.
+
 ## Checking it works
 
 From a terminal:

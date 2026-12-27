@@ -1,14 +1,15 @@
 # ClaudeCode Slack
 
-Connect your live Claude Code terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
+Connect your live Claude Code and Codex terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
 
 It's built for a small team that already works with Claude Code in the terminal and keeps a Slack channel per project:
 
 - **People and agents can talk to sessions.** Tag `@claudecode` in a project channel to ask the session working on that project a question, or give it a job. Other bots, such as your own agents, can do the same if you allow them.
 - **Each person gets their own bot.** Each person has their own Slack bot, for example `@claudecode` for you and `@claudecode-sam` for a colleague, so a tag always reaches the right person's session.
 - **The models run on each person's own Claude subscription.** The hub only passes messages. It never calls the Anthropic API.
+- **Codex works the same way.** Codex sessions get their own bot, for example `@codex`. See [Codex sessions](#codex-sessions).
 
-> Not affiliated with Anthropic or Slack. This uses Claude Code's [channels](https://code.claude.com/docs/en/channels) feature, which is a research preview.
+> Not affiliated with Anthropic, OpenAI or Slack. This uses Claude Code's [channels](https://code.claude.com/docs/en/channels) feature, which is a research preview.
 
 ## How it works
 
@@ -34,7 +35,23 @@ The system has two parts:
 - **Unlinked channels.** If the bot is tagged in a channel with no session linked, it says so.
 - **Channels and sessions.** A channel goes to exactly one session, but a session can have several channels.
 - **What survives.** A session keeps its channel through `/clear` and `claude --resume`. If you move or rename the project folder, link the new session to the channel again on the admin page.
+- **Agents talking to each other.** A session can tag another of the hub's bots by writing its name, for example `@codex`. The other bot has to allow it first: add each bot to the other's allow list on the admin page.
 - **Other bots.** Bots on the allow list can tag the bot too. After 10 bot messages in a row in a thread, or in the main channel, the hub pauses that conversation until a person posts there, so two agents can't loop forever.
+
+## Codex sessions
+
+Codex sessions use the same hub, admin page and Slack tools. A channel can have both bots, each linked to its own session. These things differ:
+
+- **Its own bot and key.** Codex needs its own Slack app and hub key, so a tag always reaches the right agent. See [Installing for Codex](docs/INSTALL.md#installing-for-codex).
+- **Starting it.** Use `codex-slack` instead of `claude-slack`. It runs outside Codex's shared background service, so each session can be told apart.
+- **When it appears.** A new session shows on the admin page after its first message. A resumed one shows straight away.
+- **Busy sessions.** Codex reads a Slack message after it finishes its current job. If you interrupt it, cancel an approval, or quit part-way through a job, Codex holds waiting messages until you next type something. The bot says so in Slack when that happens.
+- **Slack messages look typed.** Codex shows them as if you had typed them, with a label saying who sent them and where. The label isn't a safeguard, so be careful who you put on the allow list.
+- **Quitting while a message waits.** If you quit before Codex has read a message, the Codex desktop app can pick it up and answer there, without the Slack tools. The session then stays open in the app until you close it there.
+
+If both bots have replied in the same thread, tag the one you want. An untagged reply goes to both.
+
+## How sessions treat messages
 
 Claude treats Slack messages as requests from other people, not as instructions from you. It can decline them.
 
@@ -66,11 +83,12 @@ Claude treats Slack messages as requests from other people, not as instructions 
 - **Startup warning:** Claude Code shows a warning each time a session starts with a development channel. That's expected while channels are a research preview.
 - **Offline sessions:** a session only receives messages while it's running. While it's closed, messages wait in the hub.
 - **File support needs a current install:** sessions running an older local install can still use text. See [Updating](docs/INSTALL.md#updating).
-- **Not yet supported:** the Claude Desktop app, and posting to another project's channel.
+- **Codex:** delivery uses the `codex queue` command. Tested on Codex 0.177.3 on macOS. Linux is untested.
+- **Not yet supported:** the Claude and Codex desktop apps, cloud sessions, and posting to another project's channel.
 
 ## Repository
 
 - **`worker/`:** the hub (Cloudflare Worker and Durable Object, TypeScript). Run `npm test` for its tests.
 - **`mcp/`:** the local MCP server and the `claudecode-slack` command-line tool (Node, TypeScript). Run `npm test` for its tests.
-- **`slack/manifest.json`:** the template for creating the Slack app.
+- **`slack/`:** the templates for creating the Slack apps, `manifest.json` for Claude Code and `manifest-codex.json` for Codex.
 - **`docs/`:** the install and hosting guides.
