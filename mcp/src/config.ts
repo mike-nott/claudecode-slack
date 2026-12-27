@@ -1,4 +1,4 @@
-/** Local config: ~/.config/claudecode-slack/config.json (codex.json for Codex and omp.json for OMP, which have their own bots and keys), overridable by environment variables. */
+/** Local config: ~/.config/claudecode-slack/config.json (codex.json, omp.json and antigravity.json for the others, which have their own bots and keys), overridable by environment variables. */
 import { readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";

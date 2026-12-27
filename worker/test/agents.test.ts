@@ -94,6 +94,13 @@ describe("Claude Code and Codex side by side", () => {
     expect(await core.handleEvent("claudecode", reaction({ user: "UALEX", reaction: "eyes" }))).toBe("delivered");
   });
 
+  it("passes on & < > as they were typed, and never turns typed text into a tag", async () => {
+    const { core, codex } = await both();
+    await core.handleEvent("codex", envelope({ type: "message", channel: "C1", ts: "90.0", user: "UALEX", text: "<@UCODEX> if (a &lt; b &amp;&amp; c &gt; d) see <https://x.y/?a=1&amp;b=2> &amp;lt; &lt;@UBOT&gt;" }));
+    const text = (codex.sent.at(-1) as any).content.split("\n")[0];
+    expect(text).toBe("@codex if (a < b && c > d) see <https://x.y/?a=1&b=2> &lt; <@UBOT>");
+  });
+
   it("only tags whole names in ordinary text", () => {
     const bots = [{ names: ["claudecode"], user_id: "U1" }, { names: ["claudecode-sam"], user_id: "U2" }];
     const same = ["`@claudecode`", "```\n@claudecode\n```", "me@claudecode.com", "@claudecode/cli", "@claudecoder", "@claudecode-jo", "<https://x.y/@claudecode|a>", "@claudecode.com"];

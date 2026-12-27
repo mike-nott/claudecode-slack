@@ -4,7 +4,7 @@
  *   install --hub <url> --key <key> [--yes]   set up this machine
  *   uninstall [--yes]                         remove the MCP and hook (keeps config)
  *   status                                    show config and check the hub answers
- *   Add --agent codex or --agent omp to any of these for Codex or OMP instead of Claude Code.
+ *   Add --agent codex, omp or antigravity to any of these for that agent instead of Claude Code.
  *   hook                                      SessionStart hook (called by Claude Code)
  */
 import { execFileSync } from "node:child_process";
@@ -33,13 +33,14 @@ const flag = (name: string) => {
 };
 const yes = argv.includes("--yes");
 const wanted = flag("agent") ?? "claude";
-if (wanted !== "claude" && wanted !== "codex" && wanted !== "omp") {
-  console.error(`Unknown agent "${wanted}". Use claude, codex or omp.`);
+if (wanted !== "claude" && wanted !== "codex" && wanted !== "omp" && wanted !== "antigravity") {
+  console.error(`Unknown agent "${wanted}". Use claude, codex, omp or antigravity.`);
   process.exit(1);
 }
 const agent: AgentName = wanted;
 const profilePath = join(process.env.CODEX_HOME || join(homedir(), ".codex"), `${MCP_NAME}.config.toml`);
 const OMP_ALIAS = `alias omp-slack='omp -e "${resolve(here, "omp-extension.js")}"'`;
+const AGY_ALIAS = `alias agy-slack='node "${resolve(here, "agy.js")}"'`;
 const CODEX_ALIAS = `alias codex-slack='codex --no-daemon --profile ${MCP_NAME}'`;
 
 async function confirm(question: string): Promise<boolean> {
@@ -85,7 +86,7 @@ async function install() {
   const hub_url = flag("hub") ?? saved?.hub_url ?? loadConfig()?.hub_url;
   const key = flag("key") ?? saved?.key ?? (hub_url ? await askKey() : undefined);
   if (!hub_url || !key) {
-    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_... [--agent codex|omp]");
+    console.error("Usage: claudecode-slack install --hub https://your-hub.example.com --key ccs_... [--agent codex|omp|antigravity]");
     process.exit(1);
   }
   if (!key.startsWith("ccs_")) {
@@ -96,6 +97,11 @@ async function install() {
   console.log(`1. Save hub address and key to ${configPath(agent)} (readable only by you).`);
   if (await confirm("   Go ahead?")) saveConfig({ hub_url: hub_url.replace(/\/$/, ""), key }, agent);
   if (agent === "codex") return installCodex();
+  if (agent === "antigravity") {
+    console.log(`2. Add this line to your shell profile (e.g. ~/.zshrc). Your Antigravity settings aren't changed, and plain "agy" stays off Slack:\n\n   ${AGY_ALIAS}\n`);
+    console.log("Then open a new terminal and run `agy-slack` or `agy-slack --continue`. A new conversation appears on the hub's admin page after its first message.");
+    return;
+  }
   if (agent === "omp") {
     console.log(`2. Add this line to your shell profile (e.g. ~/.zshrc). Your OMP config isn't changed, and plain "omp" stays off Slack:\n\n   ${OMP_ALIAS}\n`);
     console.log("Then open a new terminal and run `omp-slack` or `omp-slack --resume`. It will appear on the hub's admin page.");
@@ -148,8 +154,8 @@ async function uninstallCodex() {
 
 async function uninstall() {
   if (agent === "codex") return uninstallCodex();
-  if (agent === "omp") {
-    console.log(`Remove the alias from your shell profile by hand:\n   ${OMP_ALIAS}\nConfig kept at ${configPath(agent)}.`);
+  if (agent === "omp" || agent === "antigravity") {
+    console.log(`Remove the alias from your shell profile by hand:\n   ${agent === "omp" ? OMP_ALIAS : AGY_ALIAS}\nConfig kept at ${configPath(agent)}.`);
     return;
   }
   if (mcpInstalled() && (await confirm(`Remove the "${MCP_NAME}" MCP server?`))) {
@@ -202,7 +208,7 @@ async function hook() {
 const commands: Record<string, () => Promise<void>> = { install, uninstall, status, hook };
 const cmd = commands[argv[0] ?? ""];
 if (!cmd) {
-  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--agent codex|omp] [--yes]");
+  console.log("Usage: claudecode-slack <install|uninstall|status> [--hub URL] [--key KEY] [--agent codex|omp|antigravity] [--yes]");
   process.exit(argv[0] ? 1 : 0);
 }
 await cmd();

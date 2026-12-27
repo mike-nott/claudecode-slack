@@ -530,7 +530,7 @@ export class HubCore {
     for (const m of messages) {
       const who = m.bot_id ? (m.username ?? (await this.nameOf(app, m.bot_id, "bot"))) : await this.nameOf(app, m.user ?? "", "user");
       const reply = m.thread_ts && m.thread_ts !== m.ts ? " (in thread)" : m.thread_ts ? " (thread start)" : "";
-      lines.push(`[ts ${m.ts}${reply}] ${who}: ${await this.resolveMentions(app, m.text ?? "")}${describeFiles(m.files)}`);
+      lines.push(`[ts ${m.ts}${reply}] ${who}: ${await this.readable(app, m.text ?? "")}${describeFiles(m.files)}`);
     }
     return lines.join("\n");
   }
@@ -669,7 +669,7 @@ export class HubCore {
     }
 
     const sender = await this.nameOf(app, e.user, "user");
-    let excerpt = (target?.text ?? "").replace(/\s+/g, " ").trim();
+    let excerpt = (await this.readable(app, target?.text ?? "")).replace(/\s+/g, " ").trim();
     if (excerpt.length > 200) excerpt = excerpt.slice(0, 200) + "…";
     const event: ChannelEvent = {
       content: `${sender} reacted :${e.reaction}: to your message${excerpt ? `: "${excerpt}"` : ""}`,
@@ -746,7 +746,7 @@ export class HubCore {
 
   private async toChannelEvent(app: App, e: SlackEvent, channelName: string, isBot: boolean): Promise<ChannelEvent> {
     const sender = isBot ? (e.username ?? (await this.nameOf(app, e.bot_id!, "bot"))) : await this.nameOf(app, e.user!, "user");
-    let content = await this.resolveMentions(app, e.text ?? "");
+    let content = await this.readable(app, e.text ?? "");
     // The app_mention copy of a message can arrive first, and may leave the files out.
     const files = e.files ?? (e.type === "app_mention" ? (await this.fetchMessage(app, e.channel, e.ts))?.files : undefined);
     if (files?.length) content += `${describeFiles(files)}\n(Open a file with the get_file tool. If you don't have that tool, this session needs an updated client and a restart.)`;
@@ -765,13 +765,14 @@ export class HubCore {
     };
   }
 
-  private async resolveMentions(app: App, text: string): Promise<string> {
+  /** Slack text as a person sees it: names for tags, and & < > instead of their codes. */
+  private async readable(app: App, text: string): Promise<string> {
     let out = text;
     for (const id of new Set(mentions(text))) {
       const name = id === app.bot_user_id ? app.display_name : await this.nameOf(app, id, "user");
       out = out.replace(new RegExp(`<@${id}(\\|[^>]*)?>`, "g"), `@${name}`);
     }
-    return out;
+    return out.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   }
 
   private async nameOf(app: App, id: string, kind: "user" | "bot"): Promise<string> {

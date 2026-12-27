@@ -4,7 +4,7 @@ import type { ChannelEvent } from "./protocol.js";
 import { channelsEnabled, findClaudePid, findProcess, hookFile, processArgs, readHookRecord } from "./identity.js";
 import { typedMessage, currentCodexSession, onHold, openSessionFiles, queueToCodex, sleep } from "./codex.js";
 
-export type AgentName = "claude" | "codex" | "omp";
+export type AgentName = "claude" | "codex" | "omp" | "antigravity";
 
 /** Called with the session's id, and the id it replaces when the conversation was started afresh. */
 export type OnSession = (id: string, previous?: string) => void;
@@ -17,6 +17,8 @@ export interface Agent {
   /** How to start one that does. */
   startHint: string;
   instructions: string;
+  /** True when messages wait in our client until the session is idle, not in the agent itself. */
+  holds?: boolean;
   /** Reports the session id once known, and again whenever it changes. */
   follow(onSession: OnSession): void;
   /** Resolves with a note for the sender if the message arrived but won't be read yet. */
@@ -127,6 +129,7 @@ export function ompAgent(link: OmpLink, log: Log): Agent {
     // Only the add-on starts it this way, and only for a session that joins Slack.
     enabled: true,
     startHint: "omp-slack",
+    holds: true,
     instructions: "",
     follow(onSession) {
       let current = "";
@@ -138,5 +141,31 @@ export function ompAgent(link: OmpLink, log: Log): Agent {
       });
     },
     deliver: (event) => link.send(typedMessage(event, "Answer with the slack_reply tool.")),
+  };
+}
+
+/** The link to the open Antigravity terminal (agy.ts). */
+export interface AntigravityLink {
+  send(conversation: string, text: string): Promise<void>;
+  onConversation(handler: (id: string, previous?: string) => void): void;
+}
+
+export function antigravityAgent(link: AntigravityLink, server: string, log: Log): Agent {
+  let current = "";
+  return {
+    name: "antigravity",
+    pid: process.pid,
+    enabled: true,
+    startHint: "agy-slack",
+    holds: true,
+    instructions: "",
+    follow(onSession) {
+      link.onConversation((id, previous) => {
+        log("antigravity conversation", { from: current, to: id, previous });
+        current = id;
+        onSession(id, previous);
+      });
+    },
+    deliver: (event) => link.send(current, typedMessage(event, `Answer with the reply tool of the ${server} MCP server.`)),
   };
 }

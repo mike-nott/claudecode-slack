@@ -1,13 +1,13 @@
 # ClaudeCode Slack
 
-Connect your live Claude Code, Codex and OMP terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
+Connect your live Claude Code, Codex, OMP and Antigravity terminal sessions to Slack. Each session is linked to a Slack channel. When someone in that channel tags the bot, the message goes straight into the session, and Claude answers in the thread with the full context of the project it's working on.
 
 It's built for a small team that already works with Claude Code in the terminal and keeps a Slack channel per project:
 
 - **People and agents can talk to sessions.** Tag `@claudecode` in a project channel to ask the session working on that project a question, or give it a job. Other bots, such as your own agents, can do the same if you allow them.
 - **Each person gets their own bot.** Each person has their own Slack bot, for example `@claudecode` for you and `@claudecode-sam` for a colleague, so a tag always reaches the right person's session.
 - **The models run on each person's own Claude subscription.** The hub only passes messages. It never calls the Anthropic API.
-- **Codex and OMP work the same way.** Their sessions get their own bots, for example `@codex` and `@omp`. See [Codex sessions](#codex-sessions) and [OMP sessions](#omp-sessions).
+- **Codex, OMP and Antigravity work the same way.** Their sessions get their own bots, for example `@codex`. See [Codex sessions](#codex-sessions), [OMP sessions](#omp-sessions) and [Antigravity sessions](#antigravity-sessions).
 
 > Not affiliated with Anthropic, OpenAI or Slack. This uses Claude Code's [channels](https://code.claude.com/docs/en/channels) feature, which is a research preview.
 
@@ -59,6 +59,17 @@ OMP (oh-my-pi) sessions use the same hub, admin page and Slack tools too. These 
 - **Slack messages look typed**, with the same label as in Codex, so be careful who you put on the allow list.
 - **Tool names.** The tools start with `slack_`, for example `slack_reply`, and run without an approval prompt.
 
+## Antigravity sessions
+
+Antigravity CLI (`agy`) sessions use the same hub, admin page and Slack tools too. These things differ:
+
+- **Its own bot and key**, as with Codex. See [Installing for Antigravity](docs/INSTALL.md#installing-for-antigravity).
+- **Starting it.** Use `agy-slack` instead of `agy`. It takes the same options, for example `agy-slack --continue`. The Slack tools are added for that session only, and only they skip the approval prompt. Your Antigravity settings aren't changed.
+- **When it appears.** A new conversation shows on the admin page after its first message. A resumed one shows straight away.
+- **How messages arrive.** For each Slack message, the client opens the same conversation in a hidden terminal, sends the message and closes it again. If the session is busy, the message waits for the job to finish.
+- **Closing it.** `agy-slack` uses Antigravity's shared local server, which keeps running after you close the terminal. Stop it with `agy server stop`. If you close a session before it reads a message, the bot says so in Slack.
+- **Slack messages look typed**, with the same label as in Codex, so be careful who you put on the allow list.
+
 If more than one bot has replied in the same thread, tag the one you want. An untagged reply goes to all of them.
 
 ## How sessions treat messages
@@ -95,11 +106,12 @@ Claude treats Slack messages as requests from other people, not as instructions 
 - **File support needs a current install:** sessions running an older local install can still use text. See [Updating](docs/INSTALL.md#updating).
 - **Codex:** delivery uses the `codex queue` command. Tested on Codex 0.177.3 on macOS. Linux is untested.
 - **OMP:** tested on OMP 19.8.11 on macOS. Linux is untested.
+- **Antigravity:** tested on Antigravity CLI 1.6.4 on macOS. Linux is untested. It reads Antigravity's log to follow the conversation, so an Antigravity update could break it.
 - **Not yet supported:** the Claude and Codex desktop apps, cloud sessions, and posting to another project's channel.
 
 ## Repository
 
 - **`worker/`:** the hub (Cloudflare Worker and Durable Object, TypeScript). Run `npm test` for its tests.
 - **`mcp/`:** the local MCP server and the `claudecode-slack` command-line tool (Node, TypeScript). Run `npm test` for its tests.
-- **`slack/`:** the templates for creating the Slack apps, `manifest.json` for Claude Code, `manifest-codex.json` for Codex and `manifest-omp.json` for OMP.
+- **`slack/`:** the templates for creating the Slack apps, `manifest.json` for Claude Code, and `manifest-codex.json`, `manifest-omp.json` and `manifest-antigravity.json` for the others.
 - **`docs/`:** the install and hosting guides.

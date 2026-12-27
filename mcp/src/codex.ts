@@ -98,7 +98,7 @@ export function currentCodexSession(files: string[]): CodexSession | null {
 }
 
 /**
- * Codex and OMP show messages as if the user had typed them, so say where this one came from.
+ * Codex, OMP and Antigravity show messages as if the user had typed them, so say where this one came from.
  * Starting with the label also means Slack text is never read as a slash command.
  */
 export function typedMessage({ content, meta }: ChannelEvent, hint = ""): string {

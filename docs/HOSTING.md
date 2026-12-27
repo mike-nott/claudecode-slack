@@ -102,16 +102,16 @@ Each person gets their own Slack app, so tagging `@claudecode-sam` only ever rea
 
 Only the people allowed by Access can open the admin page. So unless you add your colleague to the Access policy, you link their sessions to channels for them.
 
-## Adding a bot for Codex or OMP
+## Adding a bot for Codex, OMP or Antigravity
 
-Codex and OMP sessions each need their own Slack app, so tagging `@codex` never reaches a Claude Code session. The steps below are for Codex. For OMP, use [`slack/manifest-omp.json`](../slack/manifest-omp.json) and the slug `omp`.
+Codex, OMP and Antigravity sessions each need their own Slack app, so tagging `@codex` never reaches a Claude Code session. The steps below are for Codex. For OMP, use [`slack/manifest-omp.json`](../slack/manifest-omp.json) and the slug `omp`. For Antigravity, use [`slack/manifest-antigravity.json`](../slack/manifest-antigravity.json) and the slug `antigravity`.
 
 1. **Create the app** from [`slack/manifest-codex.json`](../slack/manifest-codex.json), with the request URL `https://hub.example.com/slack/codex`.
 2. **Add it to the hub** on the admin page with the slug `codex`.
-3. **Create a key** with that app selected, and fill in the app's allow list. Codex and OMP treat Slack messages as if their user had typed them, so start with only that person.
+3. **Create a key** with that app selected, and fill in the app's allow list. These agents treat Slack messages as if their user had typed them, so start with only that person.
 4. **Invite the bot** to the channels where you want it.
 
-Then follow [Installing for Codex](INSTALL.md#installing-for-codex) or [Installing for OMP](INSTALL.md#installing-for-omp).
+Then follow [Installing for Codex](INSTALL.md#installing-for-codex), [Installing for OMP](INSTALL.md#installing-for-omp) or [Installing for Antigravity](INSTALL.md#installing-for-antigravity).
 
 ## Adding file permissions to an existing app
 

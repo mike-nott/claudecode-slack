@@ -113,6 +113,26 @@ Do this if you use OMP (oh-my-pi). You need OMP 19.8 or later, and a hub key tha
 
 Add `--agent omp` to the `status` and `uninstall` commands too.
 
+## Installing for Antigravity
+
+Do this if you use Antigravity CLI. You need `agy` 1.6 or later, and a hub key that belongs to an Antigravity bot. Build the code as in step 1 above, then:
+
+1. Run the installer. It asks for the key without showing it, and saves it to `~/.config/claudecode-slack/antigravity.json`.
+
+   ```sh
+   node ~/claudecode-slack/mcp/dist/cli.js install --agent antigravity --hub https://hub.example.com
+   ```
+
+2. Add the line it prints to your shell profile, and open a new terminal. It looks like this:
+
+   ```sh
+   alias agy-slack='node "$HOME/claudecode-slack/mcp/dist/agy.js"'
+   ```
+
+3. Start a session with `agy-slack` or `agy-slack --continue`. A new conversation shows on the admin page after its first message.
+
+Add `--agent antigravity` to the `status` and `uninstall` commands too.
+
 ## Checking it works
 
 From a terminal:
