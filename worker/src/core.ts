@@ -7,7 +7,7 @@ import type { SlackApi, SlackResponse } from "./slack/client";
 import { type SlackEnvelope, type SlackEvent, type SlackFile, isRoutableMessage, mentions, addressedToSomeoneElse, describeFiles, tagBots } from "./slack/events";
 import { fileChannels, slackFileUrl } from "./slack/files";
 import { toMrkdwn, chunkMrkdwn } from "./slack/format";
-import { withRules, clientHasFiles } from "./rules";
+import { withRules, clientHasFiles, clientHasPreviews } from "./rules";
 import { encrypt, decrypt, sha256Hex, newHubKey } from "./crypto";
 
 export interface Sql {
@@ -413,7 +413,9 @@ export class HubCore {
         const chunks = msg.text?.trim() ? chunkMrkdwn(this.tagOtherBots(app, toMrkdwn(msg.text))) : [];
         if (!chunks.length && !files.length) return result({ ok: false, error: "nothing to post: give text, files or both" });
         // Short text goes on the same message as the files; longer text is posted before them.
-        const comment = files.length && chunks.length === 1 ? chunks.pop() : undefined;
+        // Slack has no preview setting for text on a file, so without previews it goes before them too.
+        const previews = msg.previews !== false;
+        const comment = previews && files.length && chunks.length === 1 ? chunks.pop() : undefined;
         const icon = await this.appIcon(app);
         const identity = { username: `${app.display_name} (${session?.label ?? "session"})`, ...(icon ? { icon_url: icon } : {}) };
         let firstTs: string | undefined;
@@ -423,8 +425,8 @@ export class HubCore {
             text: chunk,
             thread_ts: msg.thread_ts,
             ...identity,
-            unfurl_links: "true",
-            unfurl_media: "true",
+            unfurl_links: String(previews),
+            unfurl_media: String(previews),
           });
           if (!r.ok) return result({ ok: false, error: slackError(app, r) });
           firstTs ??= r.ts;
@@ -724,7 +726,7 @@ export class HubCore {
   private deliver(conn: Conn, event: ChannelEvent) {
     const kind = event.meta.kind === "reaction" ? "reaction" : "message";
     const version = this.row(`SELECT client_version FROM sessions WHERE session_id = ?`, conn.session_id)?.client_version;
-    conn.send({ type: "message", content: withRules(event.content, kind, clientHasFiles(version)), meta: event.meta });
+    conn.send({ type: "message", content: withRules(event.content, kind, clientHasFiles(version), clientHasPreviews(version)), meta: event.meta });
   }
 
   private resetStreak(appSlug: string, channel: string, stream: string) {

@@ -10,7 +10,7 @@ import { HubClient } from "./hub-client.js";
 import { cacheDir, ensureCacheDir, gitRemote, sessionLabel } from "./identity.js";
 import { PROTOCOL_VERSION, type ChannelEvent, type ClientMessage, type UploadTicket } from "./protocol.js";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 export type ToolResult = { content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>; isError: boolean };
 export type Log = (...a: unknown[]) => void;
@@ -113,7 +113,7 @@ export function slackSession(agent: Agent, config: Config | null, cwd: string, l
           files.push(await uploadFile(f, async (filename, length) => (await hub!.request({ type: "upload_start", chat_id: args.chat_id, filename, length })) as UploadTicket));
         }
         await hub!.request(
-          { type: "reply", chat_id: args.chat_id, text: args.text ?? "", thread_ts: args.thread_ts, ...(files.length ? { files } : {}) },
+          { type: "reply", chat_id: args.chat_id, text: args.text ?? "", thread_ts: args.thread_ts, ...(files.length ? { files } : {}), ...(args.previews === false ? { previews: false } : {}) },
           files.length ? 60_000 : undefined,
         );
         // Say where it went: OMP's advisor sees little else, and asks for a second post if it can't tell.

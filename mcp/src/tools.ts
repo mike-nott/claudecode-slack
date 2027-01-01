@@ -4,7 +4,7 @@ export interface Tool {
   description: string;
   inputSchema: {
     type: "object";
-    properties: Record<string, { type: "string" | "number" | "array"; items?: { type: "string" }; description?: string }>;
+    properties: Record<string, { type: "string" | "number" | "array" | "boolean"; items?: { type: "string" }; description?: string }>;
     required?: string[];
   };
 }
@@ -19,6 +19,7 @@ export const TOOLS: Tool[] = [
         chat_id: { type: "string", description: "Channel id, from the chat_id attribute of the incoming message" },
         text: { type: "string", description: "Message text (markdown is converted for Slack). May be left out when files are attached." },
         files: { type: "array", items: { type: "string" }, description: "Paths of local files to attach, of any type. Images show as pictures. Everyone in the channel can open them." },
+        previews: { type: "boolean", description: "Whether Slack shows previews under links. On unless you pass false. Pass false for reports, updates and lists with several links. Attached images always show." },
         thread_ts: { type: "string", description: "Thread to reply in, from the message's thread_ts attribute. Leave out for messages in the main channel." },
       },
       required: ["chat_id"],

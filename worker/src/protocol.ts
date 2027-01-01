@@ -33,7 +33,7 @@ export interface UploadTicket {
 
 export type ClientMessage =
   | ({ type: "hello"; protocol: number } & SessionInfo)
-  | { type: "reply"; id: string; chat_id: string; text: string; thread_ts?: string; files?: UploadedFile[] }
+  | { type: "reply"; id: string; chat_id: string; text: string; thread_ts?: string; files?: UploadedFile[]; previews?: boolean }
   | { type: "upload_start"; id: string; chat_id: string; filename: string; length: number }
   | { type: "read_thread"; id: string; chat_id: string; thread_ts: string }
   | { type: "read_channel"; id: string; chat_id: string; limit?: number }

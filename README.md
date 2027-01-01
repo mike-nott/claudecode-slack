@@ -29,7 +29,7 @@ The system has two parts:
 - **Following up.** In the main channel, tag the bot every time. Inside a thread the session has already replied in, you can keep replying without the tag.
 - **Answering with an emoji.** React to a session's message, for example 👍 to a question it asked, and the reaction goes to the session as your answer. Reactions to other people's messages are ignored.
 - **Images and files.** Attach a file to a message that tags the bot, and the session can open it. Ask a session for a screenshot, a chart or a report, and it can attach files to its reply. Any file type works.
-- **Link previews.** Links in a session's posts show previews and pictures, as they do for anyone's. That means Slack opens each link as soon as it's posted.
+- **Link previews.** Links in a session's posts show previews and pictures, as they do for anyone's. That means Slack opens each link as soon as it's posted. A session can leave them out of a post, and is told to for reports and lists with several links. If you don't want them in a reply, say so.
 - **Reactions.** 👀 means the message reached the session. ⏳ means the session is offline and the message is waiting for it. Waiting messages are delivered, in order, when the session next starts, and they're kept for 7 days.
 - **Untagged messages.** New messages that don't tag the bot are ignored, so people can talk in the channel without waking the session.
 - **Unlinked channels.** If the bot is tagged in a channel with no session linked, it says so.

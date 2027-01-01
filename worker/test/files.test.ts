@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { envelope, hello, setup } from "./helpers";
 import { downloadSlackFile, isSlackFileHost } from "../src/slack/files";
-import { clientHasFiles, withRules } from "../src/rules";
+import { clientHasFiles, clientHasPreviews, withRules } from "../src/rules";
 import type { SlackResponse } from "../src/slack/client";
 
 const FILE = {
@@ -55,6 +55,16 @@ describe("posting files", () => {
     });
   });
 
+  it("leaves out link previews when asked, with the text before the files", async () => {
+    const { core, conn, slack } = await ready({ "files.info": () => ({ ok: true, file: FILE }) });
+    await core.onClientMessage(conn, { type: "reply", id: "1", chat_id: "C1", text: "https://a.example", previews: false });
+    await core.onClientMessage(conn, { type: "reply", id: "2", chat_id: "C1", text: "https://b.example", previews: false, files: [{ id: "F1", title: "a" }] });
+    await core.onClientMessage(conn, { type: "reply", id: "3", chat_id: "C1", text: "https://c.example" });
+    const posts = slack.named("chat.postMessage").map((c) => [c.args.text, c.args.unfurl_links, c.args.unfurl_media]);
+    expect(posts).toEqual([["https://a.example", "false", "false"], ["https://b.example", "false", "false"], ["https://c.example", "true", "true"]]);
+    expect(slack.named("files.completeUploadExternal")[0].args.initial_comment).toBeUndefined();
+  });
+
   it("follows the thread of a file message without a tag, once Slack has posted it", async () => {
     let tries = 0;
     const { core, conn } = await ready({ "files.info": () => ({ ok: true, file: ++tries < 3 ? { ...FILE, shares: {} } : FILE }) });
@@ -106,6 +116,9 @@ describe("telling sessions they can attach files", () => {
     expect(["0.2.0", "0.10.1", "1.0.0"].map(clientHasFiles)).toEqual([true, true, true]);
     expect(withRules("hi", "message", true)).toContain("files list");
     expect(withRules("hi", "message")).not.toContain("files list");
+    expect(["0.5.0", "test", undefined, "0.6.0", "1.0.0"].map(clientHasPreviews)).toEqual([false, false, false, true, true]);
+    expect(withRules("hi", "message", true, true)).toMatch(/files list[\s\S]*previews to false/);
+    expect(withRules("hi", "message", true)).not.toContain("previews");
   });
 });
 

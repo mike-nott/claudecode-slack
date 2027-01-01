@@ -10,7 +10,7 @@ const fake = fileURLToPath(new URL("./fixtures/fake-client.mjs", import.meta.url
 
 /** Just enough of zod for the add-on to describe its inputs. */
 const field = (kind: string): any => ({ kind, required: true, describe(d: string) { return { ...this, d }; }, optional() { return { ...this, required: false }; } });
-const zod = { string: () => field("string"), number: () => field("number"), array: () => field("array"), object: (o: any) => o };
+const zod = { string: () => field("string"), number: () => field("number"), array: () => field("array"), boolean: () => field("boolean"), object: (o: any) => o };
 
 let stop = () => {};
 afterEach(() => stop());
@@ -43,6 +43,7 @@ describe("OMP add-on", () => {
     expect(tools.slack_reply).toMatchObject({ loadMode: "essential", approval: "read" });
     expect(tools.slack_reply.parameters.chat_id).toMatchObject({ kind: "string", required: true });
     expect(tools.slack_reply.parameters.files).toMatchObject({ kind: "array", required: false });
+    expect(tools.slack_reply.parameters.previews).toMatchObject({ kind: "boolean", required: false });
   });
 
   it("starts the client with the session's id, and passes tool calls on", async () => {

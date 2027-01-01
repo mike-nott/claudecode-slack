@@ -28,12 +28,18 @@ const REACTION_RULES = [
 /** Resumed sessions can keep an old description of the reply tool, so say it here too. */
 const FILES_RULE = "- To attach images or other files, pass their local paths in the reply tool's files list.";
 
-/** Clients before 0.2 have no file tools. */
-export function clientHasFiles(version: string | undefined): boolean {
-  const [major, minor] = (version ?? "").split(".").map(Number);
-  return major > 0 || (major === 0 && minor >= 2);
-}
+const PREVIEWS_RULE = "- For a report, an update or a list with several links, set the reply tool's previews to false, so Slack doesn't add a preview under each one.";
 
-export function withRules(content: string, kind: "message" | "reaction", files = false): string {
-  return content + RULES_SEPARATOR + (kind === "reaction" ? REACTION_RULES : files ? `${MESSAGE_RULES}\n${FILES_RULE}` : MESSAGE_RULES);
+const atLeast = (version: string | undefined, wanted: number): boolean => {
+  const [major, minor] = (version ?? "").split(".").map(Number);
+  return major > 0 || (major === 0 && minor >= wanted);
+};
+
+/** Clients before 0.2 have no file tools. */
+export const clientHasFiles = (version: string | undefined) => atLeast(version, 2);
+/** Clients before 0.6 can't turn link previews off. */
+export const clientHasPreviews = (version: string | undefined) => atLeast(version, 6);
+
+export function withRules(content: string, kind: "message" | "reaction", files = false, previews = false): string {
+  return content + RULES_SEPARATOR + (kind === "reaction" ? REACTION_RULES : [MESSAGE_RULES, ...(files ? [FILES_RULE] : []), ...(previews ? [PREVIEWS_RULE] : [])].join("\n"));
 }

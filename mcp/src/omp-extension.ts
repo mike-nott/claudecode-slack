@@ -81,7 +81,7 @@ class Client {
 function parameters(z: any, { inputSchema: s }: Tool) {
   const fields: Json = {};
   for (const [name, p] of Object.entries(s.properties)) {
-    let f = p.type === "number" ? z.number() : p.type === "array" ? z.array(z.string()) : z.string();
+    let f = p.type === "number" ? z.number() : p.type === "boolean" ? z.boolean() : p.type === "array" ? z.array(z.string()) : z.string();
     if (p.description) f = f.describe(p.description);
     fields[name] = s.required?.includes(name) ? f : f.optional();
   }
